@@ -1,0 +1,594 @@
+'use strict';
+
+const childProcess = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { GitError, runGit } = require('./git-runner');
+const { collectState, parseGitHubRemote, readRepoMetaFast, readRemotes, usesGitHubIdentity } = require('./git-state');
+const { PanelError, explainError } = require('./git-errors');
+const { RepositoryIdentities, readWorkstationGitHubAccount, writeWorkstationGitHubAccount, writeLocalIdentity, hasGitIdentity, readGitIdentity, isGitHubEmail } = require('./identity');
+const { renderHtml } = require('./webview-html');
+const { setLanguage, tr } = require('./text');
+const { suggestCommitMessage } = require('./commit-suggest');
+const commitPush = require('./actions/commit-push');
+const merge = require('./actions/merge');
+const branches = require('./actions/branches');
+const repository = require('./actions/repository');
+const pullRequests = require('./actions/pull-requests');
+
+const REFRESH_DELAY_MS = 300;
+const STATE_CACHE_TTL_MS = 10000;
+const HEAD_SCHEME = 'workstation-git-head';
+
+function readSavedDefaultRepo(userProfile = process.env.USERPROFILE || os.homedir()) {
+  if (!userProfile) return null;
+  try {
+    const file = path.join(userProfile, '.gemini', 'config', 'workstation-setup', 'default-repo.json');
+    if (!fs.existsSync(file)) return null;
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const parsed = parseGitHubRemote(data?.url || '');
+    if (!parsed) return null;
+    const slug = `${parsed.owner}/${parsed.repository}`;
+    return {
+      slug,
+      url: `https://github.com/${slug}.git`,
+      webUrl: `https://github.com/${slug}`,
+    };
+  } catch {
+    return null;
+  }
+}
+
+// Why git's own name may not author a commit in a GitHub repository.
+function notGitHubDetails({ name, email }) {
+  if (!email) return '';
+  return tr(`В git сейчас: ${name} <${email}> — это не адрес GitHub. GitHub покажет такой commit серым именем без профиля, если эта почта не добавлена в твой аккаунт GitHub. После входа панель сама поставит адрес твоего аккаунта GitHub.`,
+    `git has: ${name} <${email}>, not a GitHub address. GitHub shows such a commit as a grey name without a profile unless this email is added to your GitHub account. After you sign in, the panel sets your GitHub account address.`);
+}
+
+function findGhExecutable() {
+  if (process.platform === 'win32') {
+    const candidates = [
+      path.join(process.env.ProgramFiles || 'C:\\Program Files', 'GitHub CLI', 'gh.exe'),
+      path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'GitHub CLI', 'gh.exe'),
+      path.join(process.env.LOCALAPPDATA || '', 'Programs', 'GitHub CLI', 'gh.exe'),
+    ];
+    const found = candidates.find(file => file && fs.existsSync(file));
+    if (found) return found;
+  }
+  return 'gh';
+}
+
+function defaultSwitchGhAccount(login) {
+  return new Promise(resolve => {
+    const gh = findGhExecutable();
+    childProcess.execFile(gh, ['auth', 'switch', '-h', 'github.com', '-u', String(login)], {
+      encoding: 'utf8',
+      timeout: 4000,
+      windowsHide: true,
+      env: { ...process.env, GH_NO_UPDATE_NOTIFIER: '1' },
+    }, (error, stdout, stderr) => {
+      if (!error) return resolve({ status: 'switched' });
+      if (error.code === 'ENOENT') return resolve({ status: 'unavailable' });
+      const text = String(stderr || stdout || error.message || '').trim();
+      return resolve({ status: 'needs-login', reason: text });
+    });
+  });
+}
+
+async function signIn(panel) {
+  const identity = await panel.identities.signIn();
+  if (!identity) throw new PanelError(tr('Не удалось войти в GitHub.', 'Could not sign in to GitHub.'));
+  panel.identityWritten.clear();
+  panel.identityWarned.clear();
+  panel.gitAuthor = null;
+  panel.postedAuthor = null;
+  panel.notice('ok', tr(`Вход в GitHub: ${identity.login}.`, `Signed in to GitHub: ${identity.login}.`));
+}
+
+async function signInRepo(panel) {
+  const identity = await panel.identities.switchAccount();
+  if (!identity) throw new PanelError(tr('Вход в GitHub отменён или не выполнен.', 'GitHub sign-in was cancelled or did not complete.'));
+  panel.identityWritten.clear();
+  panel.identityWarned.clear();
+  panel.gitAuthor = null;
+  panel.postedAuthor = null;
+  panel.notice('ok', tr(`Вход в GitHub (с правами repo): ${identity.login}.`, `Signed in to GitHub (repo permissions): ${identity.login}.`));
+}
+
+async function switchAccount(panel) {
+  panel.progress(tr('Смена аккаунта GitHub…', 'Switching GitHub account…'));
+  const identity = await panel.identities.switchAccount();
+  if (!identity) {
+    panel.notice('info', tr('Смена аккаунта GitHub отменена.', 'GitHub account switch was cancelled.'));
+    return;
+  }
+  panel.identityWritten.clear();
+  panel.identityWarned.clear();
+  panel.gitAuthor = null;
+  panel.postedAuthor = null;
+  if (typeof panel.writeWorkstationAccount === 'function') {
+    panel.writeWorkstationAccount(identity);
+  }
+  const cwd = panel.workspaceRootOrNull();
+  if (cwd) {
+    const state = await collectState(cwd).catch(() => null);
+    if (state?.isRepo && state.isGitHub) {
+      const owner = parseGitHubRemote(state.remote)?.owner;
+      if (owner) await panel.identities.remember(state.root, owner, identity);
+      await writeLocalIdentity(cwd, identity).catch(error => panel.log('Identity: ' + error.message));
+      panel.identityWritten.set(state.root, identity.email);
+      await runGit(['config', '--local', 'credential.https://github.com.username', identity.login], cwd).catch(() => {});
+    }
+  }
+  const ghResult = typeof panel.switchGhAccount === 'function'
+    ? await panel.switchGhAccount(identity.login)
+    : { status: 'unavailable' };
+  if (ghResult?.status === 'switched') {
+    panel.notice('ok', tr(`Аккаунт GitHub переключён на ${identity.login} (commits, PR и git push).`,
+      `Switched GitHub account to ${identity.login} (commits, PRs and git push).`));
+    return;
+  }
+  if (ghResult?.status === 'needs-login') {
+    panel.notice('warn', tr(
+      `Commits и PR переключены на ${identity.login}. Чтобы git push тоже шёл от ${identity.login}, нажми «Войти в Git Push».`,
+      `Commits and PRs switched to ${identity.login}. To use ${identity.login} for git push too, click "Sign in for Git Push".`,
+    ), { action: 'syncGitCredentials' });
+    return;
+  }
+  panel.notice('ok', tr(`Аккаунт GitHub переключён на ${identity.login}.`, `Switched GitHub account to ${identity.login}.`));
+}
+
+async function syncGitCredentials(panel) {
+  const cwd = panel.workspaceRootOrNull() || undefined;
+  const cmd = 'gh auth login -h github.com -p https -w --clipboard -s repo,workflow,read:user,user:email && gh auth setup-git';
+  if (typeof panel.openTerminalCommand === 'function' && panel.openTerminalCommand(cmd, cwd)) {
+    panel.notice('info', tr(
+      'В терминале GitHub открыт вход в Git Push — подтверди код в браузере для нового аккаунта.',
+      'Git Push sign-in opened in the GitHub terminal — confirm the code in your browser for the new account.',
+    ));
+    return;
+  }
+  throw new PanelError(tr(
+    'Выполни в терминале: gh auth login -h github.com -p https -w && gh auth setup-git',
+    'Run in a terminal: gh auth login -h github.com -p https -w && gh auth setup-git',
+  ));
+}
+
+// Webview command -> function(panel, message). No other command changes the repository.
+const ACTIONS = {
+  commit: commitPush.commit,
+  push: commitPush.push,
+  fixAuthor: commitPush.fixAuthorAndPush,
+  syncBranch: merge.syncBranch,
+  pullBranch: merge.pullBranch,
+  resolveConflicts: merge.resolveConflicts,
+  abortOperation: merge.abortOperation,
+  newBranch: branches.newBranch,
+  switchBranch: branches.switchBranch,
+  deleteBranches: branches.deleteBranches,
+  fetch: merge.fetchChanges,
+  initRepository: repository.initRepository,
+  connectGitHub: repository.connectGitHub,
+  createPullRequest: pullRequests.createPullRequest,
+  signIn,
+  signInRepo,
+  switchAccount,
+  syncGitCredentials,
+};
+
+class GithubPanelProvider {
+  constructor(vscode, context = {}, log = () => {}, options = {}) {
+    this.vscode = vscode;
+    this.log = log;
+    setLanguage(vscode.env?.language);
+    const isRealIde = Boolean(context.globalStorageUri || context.extensionPath);
+    const readWorkstationAccount = typeof context.readWorkstationAccount === 'function'
+      ? context.readWorkstationAccount
+      : (isRealIde ? () => readWorkstationGitHubAccount() : null);
+    this.writeWorkstationAccount = typeof options.writeWorkstationAccount === 'function'
+      ? options.writeWorkstationAccount
+      : (typeof context.writeWorkstationAccount === 'function'
+        ? context.writeWorkstationAccount
+        : (isRealIde ? identity => writeWorkstationGitHubAccount(identity) : null));
+    this.switchGhAccount = typeof options.switchGhAccount === 'function'
+      ? options.switchGhAccount
+      : (isRealIde ? defaultSwitchGhAccount : null);
+    this.openTerminalCommand = typeof options.openTerminalCommand === 'function' ? options.openTerminalCommand : null;
+    this.identities = new RepositoryIdentities(vscode.authentication, context.globalState, { readWorkstationAccount });
+    this.identityWritten = new Map();
+    this.identityWarned = new Set();
+    this.gitAuthor = null;
+    this.postedAuthor = null;
+    this.view = null;
+    this.viewDisposables = [];
+    this.busy = false;
+    this.refreshTimer = null;
+    this.collecting = null;
+    this.refreshAgain = false;
+    // Monotonic tokens drop stale async reads so older responses never overwrite newer state.
+    this.stateGeneration = 0;
+    this.suggestGeneration = 0;
+    this.githubApiOptions = {};
+    this.lastState = null;
+    this.lastStateAt = 0;
+  }
+
+  readSavedDefaultRepo() {
+    return readSavedDefaultRepo();
+  }
+
+  async handleOpenDiff(message) {
+    const cwd = this.workspaceRootOrNull();
+    const rel = typeof message?.file === 'string' ? message.file : '';
+    const originalRel = typeof message?.originalFile === 'string' ? message.originalFile : '';
+    const status = typeof message?.status === 'string' ? message.status : '';
+    if (!cwd || !rel || !this.vscode?.commands?.executeCommand || !this.vscode?.Uri) return;
+    const root = this.lastState?.cwd === cwd && this.lastState?.root ? this.lastState.root : cwd;
+    const fullPath = path.resolve(root, rel);
+    const resolvedRoot = path.resolve(root);
+    if (!fullPath.startsWith(resolvedRoot + path.sep) && fullPath !== resolvedRoot) return;
+    const workUri = this.vscode.Uri.file(fullPath);
+    // Untracked or newly added files have no HEAD version; open the file directly.
+    if (status === '??' || status.startsWith('A')) {
+      await this.vscode.commands.executeCommand('vscode.open', workUri);
+      return;
+    }
+    const headPath = (originalRel || rel).replace(/\\/g, '/');
+    const headTag = this.lastState?.headShort || String(Date.now());
+    const query = `cwd=${encodeURIComponent(root)}&file=${encodeURIComponent(headPath)}&head=${encodeURIComponent(headTag)}`;
+    const headUri = typeof this.vscode.Uri.from === 'function'
+      ? this.vscode.Uri.from({ scheme: HEAD_SCHEME, path: '/' + headPath, query })
+      : this.vscode.Uri.parse(`${HEAD_SCHEME}:/${encodeURIComponent(headPath)}?${query}`);
+    // Deleted files no longer exist on disk; open the HEAD snapshot directly instead of failing vscode.diff.
+    if (status.includes('D') || !fs.existsSync(fullPath)) {
+      await this.vscode.commands.executeCommand('vscode.open', headUri);
+      return;
+    }
+    const title = `${path.basename(rel)} (HEAD ↔ Working Tree)`;
+    await this.vscode.commands.executeCommand('vscode.diff', headUri, workUri, title);
+  }
+
+  resolveWebviewView(view) {
+    this.disposeView();
+    this.view = view;
+    this.postedAuthor = null;
+    view.webview.options = { enableScripts: true };
+    view.webview.html = renderHtml();
+    this.viewDisposables = [
+      view.webview.onDidReceiveMessage(message => this.handleMessage(message)),
+      view.onDidChangeVisibility?.(() => { if (view.visible) this.refresh(); }),
+      view.onDidDispose?.(() => { this.disposeView(); this.view = null; }),
+    ].filter(item => item && typeof item.dispose === 'function');
+  }
+
+  disposeView() {
+    for (const disposable of this.viewDisposables) {
+      try { disposable.dispose(); } catch {}
+    }
+    this.viewDisposables = [];
+  }
+
+  dispose() {
+    clearTimeout(this.refreshTimer);
+    this.refreshTimer = null;
+    this.stateGeneration++;
+    this.suggestGeneration++;
+    this.disposeView();
+    this.view = null;
+  }
+
+  async handleSuggestCommit(message) {
+    const seq = ++this.suggestGeneration;
+    const requestId = message?.requestId ?? seq;
+    const forceRefresh = Boolean(message?.forceRefresh);
+    const cwd = this.workspaceRootOrNull();
+    if (!cwd) {
+      this.post({ type: 'commitSuggestion', requestId, suggestion: '', source: 'none' });
+      return;
+    }
+    try {
+      const freshCache = this.lastState && this.lastState.cwd === cwd && (Date.now() - this.lastStateAt) < STATE_CACHE_TTL_MS;
+      const state = freshCache ? this.lastState : await collectState(cwd);
+      if (seq !== this.suggestGeneration || cwd !== this.workspaceRootOrNull()) return;
+      if (!state.isRepo || state.error) {
+        this.post({ type: 'commitSuggestion', requestId, suggestion: '', source: 'none' });
+        return;
+      }
+      const hasAiBridge = typeof this.vscode?.commands?.executeCommand === 'function';
+      const result = await suggestCommitMessage(this, state.root || cwd, state, message?.files, {
+        forceRefresh,
+        onLocalReady: localRes => {
+          if (seq !== this.suggestGeneration || cwd !== this.workspaceRootOrNull()) return;
+          this.post({
+            type: 'commitSuggestion',
+            requestId,
+            suggestion: localRes.suggestion,
+            source: localRes.source,
+            files: localRes.files,
+            loadingAi: hasAiBridge,
+          });
+        },
+      });
+      if (seq !== this.suggestGeneration || cwd !== this.workspaceRootOrNull()) return;
+      this.post({
+        type: 'commitSuggestion',
+        requestId,
+        suggestion: result.suggestion,
+        source: result.source,
+        files: result.files,
+        loadingAi: false,
+      });
+    } catch {
+      if (seq === this.suggestGeneration) {
+        this.post({ type: 'commitSuggestion', requestId, suggestion: '', source: 'none', loadingAi: false });
+      }
+    }
+  }
+
+  async handleMessage(message) {
+    const command = message?.command;
+    if (command === 'suggestCommit') return this.handleSuggestCommit(message);
+    if (command === 'openDiff') return this.handleOpenDiff(message).catch(error => this.log('Diff: ' + error.message));
+    if (command === 'refresh' && message?.background && this.vscode.window?.state?.focused === false) return;
+    if (command === 'ready') {
+      this.postedAuthor = null;
+      return this.sendState();
+    }
+    if (command === 'refresh') return this.sendState();
+    const action = Object.hasOwn(ACTIONS, command) ? ACTIONS[command] : null;
+    // The webview locks its buttons when it sends a command; fresh state unlocks
+    // them. A running action sends that state itself when it ends.
+    if (!action || this.busy) return this.sendState();
+    this.busy = true;
+    this.lastState = null;
+    this.stateGeneration++;
+    this.suggestGeneration++;
+    try {
+      await action(this, message);
+    } catch (error) {
+      this.showError(error);
+    } finally {
+      this.busy = false;
+      this.gitAuthor = null;
+      this.lastState = null;
+      await this.sendState();
+    }
+  }
+
+  // A hidden panel reads nothing; it refreshes when it is shown again.
+  refresh() {
+    if (!this.view || this.view.visible === false) return;
+    clearTimeout(this.refreshTimer);
+    this.refreshTimer = setTimeout(() => {
+      this.refreshTimer = null;
+      this.sendState();
+    }, REFRESH_DELAY_MS);
+  }
+
+  // Toolbar refresh button right next to "GitHub": silently fetches all remotes
+  // with --prune (syncing branches created/deleted on GitHub), clears stale
+  // errors, and refreshes the panel without opening or blocking on a terminal.
+  async syncFromGitHub() {
+    if (!this.view) return;
+    if (this.busy) return;
+    const cwd = this.workspaceRootOrNull();
+    if (!cwd) return this.sendState();
+    const prev = this.lastState;
+    this.busy = true;
+    this.lastState = null;
+    this.stateGeneration++;
+    this.suggestGeneration++;
+    if (prev) this.post({ type: 'state', state: { ...prev, busy: true } });
+    try {
+      const remotes = await readRemotes(cwd).catch(() => []);
+      if (remotes.length > 0) {
+        this.progress(tr('Синхронизация с GitHub…', 'Syncing with GitHub…'));
+        await runGit(['fetch', '--all', '--prune'], cwd);
+        this.notice('ok', tr('Обновлено из GitHub.', 'Synced with GitHub.'));
+      } else {
+        this.notice('clear');
+      }
+    } catch (error) {
+      this.showError(error);
+    } finally {
+      this.busy = false;
+      this.gitAuthor = null;
+      this.lastState = null;
+      await this.sendState();
+    }
+  }
+
+  // A refresh asked for while one is running runs again afterwards, so the
+  // panel never stays on data read before the latest change.
+  async sendState() {
+    if (!this.view || this.busy) return;
+    if (this.collecting) {
+      this.refreshAgain = true;
+      return this.collecting;
+    }
+    this.collecting = this.collectAndPost();
+    try {
+      await this.collecting;
+    } finally {
+      this.collecting = null;
+    }
+    if (this.refreshAgain) {
+      this.refreshAgain = false;
+      await this.sendState();
+    }
+  }
+
+  async collectAndPost() {
+    const gen = ++this.stateGeneration;
+    const cwd = this.workspaceRootOrNull();
+    try {
+      const state = await collectState(cwd);
+      if (gen !== this.stateGeneration || cwd !== this.workspaceRootOrNull()) return;
+      state.busy = this.busy;
+      if (!state.remote) {
+        const saved = this.readSavedDefaultRepo();
+        if (saved) state.savedDefaultRepo = saved;
+      }
+      this.lastState = state;
+      this.lastStateAt = Date.now();
+      this.post({ type: 'state', state });
+      const identity = await this.syncIdentity(state);
+      if (gen !== this.stateGeneration || cwd !== this.workspaceRootOrNull()) return;
+      await this.postAuthor(state, identity);
+    } catch (error) {
+      if (gen === this.stateGeneration) this.showError(error);
+    }
+  }
+
+  post(message) {
+    this.view?.webview?.postMessage(message);
+  }
+
+  notice(level, text, extra = {}) {
+    this.post({ type: 'notice', level, text, ...extra });
+  }
+
+  progress(text) {
+    this.notice('info', text);
+  }
+
+  showError(error) {
+    const { text, details, action } = explainError(error);
+    if (!(error instanceof GitError)) this.log(details ? `${text}\n${details}` : text);
+    this.notice('error', text, { details, action });
+  }
+
+  async confirm(text, button) {
+    return await this.vscode.window.showWarningMessage(text, { modal: true }, button) === button;
+  }
+
+  workspaceRootOrNull() {
+    const folders = this.vscode.workspace?.workspaceFolders;
+    if (!folders?.length) return null;
+    const document = this.vscode.window?.activeTextEditor?.document;
+    const folder = document && this.vscode.workspace.getWorkspaceFolder?.(document.uri);
+    return (folder || folders[0]).uri.fsPath;
+  }
+
+  workspaceRoot() {
+    const cwd = this.workspaceRootOrNull();
+    if (!cwd) throw new PanelError(tr('Открой папку проекта.', 'Open a project folder.'));
+    return cwd;
+  }
+
+  hasUnsavedEditors(cwd) {
+    return (this.vscode.workspace?.textDocuments || []).some(document => {
+      if (!document.isDirty || !document.uri?.fsPath) return false;
+      const relative = path.relative(cwd, document.uri.fsPath);
+      return relative === '' || (relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative));
+    });
+  }
+
+  // Shows whose name the next commit carries. Sent only when it changed.
+  async postAuthor(state, identity) {
+    let author = null;
+    let email = '';
+    if (state.isRepo && !state.error) {
+      if (identity) {
+        author = { name: identity.login, source: identity.source };
+        email = identity.email || '';
+      } else {
+        if (this.gitAuthor?.root !== state.root) this.gitAuthor = { root: state.root, ...await readGitIdentity(state.cwd) };
+        author = { name: this.gitAuthor.name, source: this.gitAuthor.name ? 'git' : 'none' };
+        email = this.gitAuthor.email || '';
+        // In a GitHub repository only a GitHub address shows the person.
+        if (state.isGitHub && !isGitHubEmail(this.gitAuthor.email)) {
+          author.github = false;
+          email = '';
+          this.warnNotGitHub(state.root, this.gitAuthor);
+        }
+      }
+    }
+    const key = JSON.stringify({ author, email });
+    if (key === this.postedAuthor) return;
+    this.postedAuthor = key;
+    this.post({ type: 'author', author, email });
+  }
+
+  // Once per repository and sign-in state: commits there would not show a
+  // GitHub account, so the person is asked to sign in.
+  warnNotGitHub(root, own) {
+    if (this.identityWarned.has(root)) return;
+    this.identityWarned.add(root);
+    this.notice('warn', tr('Войди в GitHub, чтобы commits шли от твоего аккаунта GitHub.', 'Sign in to GitHub so that commits come from your GitHub account.'),
+      { action: 'signIn', details: notGitHubDetails(own) });
+  }
+
+  // Called before every commit, merge and push. Returns null when git's own
+  // identity is used: a project without origin or on another server (its
+  // config is never written), or, in a GitHub repository with nobody signed
+  // in, a git identity whose address is a GitHub one.
+  async requireIdentity(cwd, state) {
+    if (!state.remote) {
+      if (await hasGitIdentity(cwd)) return null;
+      throw new PanelError(tr('Проект не подключён к GitHub, и в git не заданы user.name и user.email. Подключи репозиторий GitHub (origin).',
+        'The project is not connected to GitHub and git has no user.name and user.email. Connect a GitHub repository (origin).'), { action: 'connectGitHub' });
+    }
+    if (!usesGitHubIdentity(state.remote)) return null;
+    const identity = await this.identities.forRepository(state.root, state.remote);
+    if (!identity) {
+      await this.removeOwnerGuess(cwd, state);
+      const own = await readGitIdentity(cwd);
+      if (own.name && isGitHubEmail(own.email)) return null;
+      throw new PanelError(tr('Нужно войти в GitHub.', 'Sign in to GitHub first.'), { action: 'signIn', details: notGitHubDetails(own) });
+    }
+    await writeLocalIdentity(cwd, identity);
+    this.identityWritten.set(state.root, identity.email);
+    return identity;
+  }
+
+  // Runs whenever a GitHub repository is opened or the account changes, so
+  // commits made in the terminal carry the same identity. Returns the GitHub
+  // identity in use, or null when git's own config stays in use.
+  async syncIdentity(state) {
+    if (!state.isRepo || !state.isGitHub) return null;
+    try {
+      const identity = await this.identities.forRepository(state.root, state.remote);
+      if (!identity) {
+        await this.removeOwnerGuess(state.cwd, state);
+        return null;
+      }
+      if (this.identityWritten.get(state.root) === identity.email) return identity;
+      if (await writeLocalIdentity(state.cwd, identity)) this.log(`${state.root}: user.name ${identity.name}, user.email ${identity.email}`);
+      this.identityWritten.set(state.root, identity.email);
+      return identity;
+    } catch (error) {
+      this.log('Identity: ' + error.message);
+      return null;
+    }
+  }
+
+  // With nobody signed in, an owner identity that an earlier version guessed
+  // must not stay in the repository config: git's own identity applies.
+  async removeOwnerGuess(cwd, state) {
+    if (!await this.identities.removeOwnerGuess(cwd, state.root, state.remote)) return;
+    this.gitAuthor = null;
+    this.log(`${state.root}: removed the guessed owner user.name and user.email`);
+  }
+
+  async syncWorkspaceIdentity() {
+    const cwd = this.workspaceRootOrNull();
+    if (!cwd) return;
+    const fast = readRepoMetaFast(cwd);
+    await this.syncIdentity(fast || await collectState(cwd));
+  }
+
+  onGitHubSessionsChanged() {
+    this.identities.forgetSession();
+    this.identityWritten.clear();
+    this.identityWarned.clear();
+    this.gitAuthor = null;
+    this.lastState = null;
+    this.syncWorkspaceIdentity().catch(error => this.log('Identity: ' + error.message));
+    this.refresh();
+  }
+}
+
+module.exports = { GithubPanelProvider, ACTIONS, readSavedDefaultRepo };

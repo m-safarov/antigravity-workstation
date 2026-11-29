@@ -1,0 +1,71 @@
+{
+  "format": 1,
+  "ideVersion": "2.8.0",
+  "sourceCommit": "552b8aa5ca0f940a22283db5eeff50cffff01c4c",
+  "workflow": "https://github.com/m-safarov/antigravity-workstation/actions/runs/45698331742",
+  "provenance": "Unmodified Page.captureScreenshot output from the official audited Windows Antigravity IDE, disposable GitHub-hosted profile. Calm/Stability use official extension-test mode. Documentation clicks the two actual native UI switches; production installer persistence is covered by the separate Native Windows IDE smoke. No account/session is imported or created.",
+  "documentedSwitches": [
+    {
+      "label": "Tab to Jump",
+      "before": true,
+      "after": false,
+      "click": {
+        "x": 1389.734375,
+        "y": 903.8984375
+      }
+    },
+    {
+      "label": "Suggestions in Editor",
+      "before": true,
+      "after": false,
+      "click": {
+        "x": 1389.734375,
+        "y": 835.4921875
+      }
+    }
+  ],
+  "captures": [
+    {
+      "file": "diagnostics-before.png",
+      "sha256": "21ef981ca9c24d4bbe304e0f5bf05e7c5b38f5023ce7f2e39d54eb8592917610",
+      "capture": "01-diagnostics-before",
+      "editorVersion": "1.107.0",
+      "target": "editor"
+    },
+    {
+      "file": "diagnostics-after.png",
+      "sha256": "d97e8aa5867fb58663c0d2aeb04043ec986946dc4352fa847b7decbbcaaa7307",
+      "capture": "02-diagnostics-after",
+      "editorVersion": "1.107.0",
+      "target": "editor"
+    },
+    {
+      "file": "ai-open-settings.png",
+      "sha256": "eaa620045712dd0f20d1759137a6c6a7ace97555583f2c993a84c2a468baebc6",
+      "capture": "03-open-ai-settings",
+      "editorVersion": "1.107.0",
+      "target": "editor"
+    },
+    {
+      "file": "ai-before.png",
+      "sha256": "204948b2b3ebfa91d787a6a231cab19c91f70cc24e80a49aab9e06117f945f69",
+      "capture": "04-ai-before",
+      "editorVersion": "1.107.0",
+      "target": "settings"
+    },
+    {
+      "file": "ai-after.png",
+      "sha256": "f1cf5f3ed89690eaf9819bcb0fe7db9d8dc63b7bd0699d44713c7f170b8e0e9b",
+      "capture": "05-ai-after",
+      "editorVersion": "1.107.0",
+      "target": "settings"
+    },
+    {
+      "file": "inline-after.png",
+      "sha256": "9fa22b10145d461fbd7ff72b9c3739a0b49f6b0e4d1ef81e6635ee49429ebc18",
+      "capture": "06-inline-after",
+      "editorVersion": "1.107.0",
+      "target": "editor"
+    }
+  ]
+}
