@@ -267,7 +267,7 @@ async function run(){
       for(const font of require('../extensions/aster-appearance/fonts.json'))assert.ok(content.includes(font.family.replace(/ Var$/,'')),'Details font '+font.family);
       result.extensionDetails={nameDescriptionIconVerified:true,themesListed:palettes.length,fontsListed:require('../extensions/aster-appearance/fonts.json').length,
         previewingThemeButton:await details.evaluate("!!document.querySelector('.extension-editor .action-label.theme:not(.disabled)')")};
-      assert.equal(result.extensionDetails.previewingThemeButton,false,'The IDE Set Color Theme button, which previews on hover, is gone');
+      assert.equal(result.extensionDetails.previewingThemeButton,(extension.packageJSON.contributes.themes||[]).length>0,'Aster 2.0 themes are real IDE themes, so the IDE offers its Set Color Theme button');
       await details.screenshot(path.join(path.dirname(process.env.WORKSTATION_EDITOR_RESULT),'aster-details.png'));
     }finally{details.close();}
     result.scope='Real editor renderer and installed package. Panel selectors, OS font installation, restart and Antigravity-specific behavior are separate acceptance checks.';
