@@ -260,11 +260,11 @@ async function run(){
     try{
       await waitFor(async()=>await details.evaluate(`document.body.innerText.includes('Aster Atelier') && document.body.innerText.includes(${JSON.stringify(extension.packageJSON.description)}) && Array.from(document.images).some(image=>image.src.includes('workstation.aster-appearance')&&image.complete&&image.naturalWidth===256)`),'actual extension page name, description and packaged icon');
       let target;
-      await waitFor(async()=>{target=await details.locate("document.body.innerText.includes('Twelve curated editor palettes')");return target;},'actual installed extension Details markdown');
-      await waitFor(async()=>await details.evaluate("document.images.length>=4 && Array.from(document.images).every(img=>img.complete && img.naturalWidth>0)",target.sessionId,target.contextId),'actual Details guide images load cleanly',15000);
+      await waitFor(async()=>{target=await details.locate("document.body.innerText.includes('Источники палитр')");return target;},'actual installed extension Details markdown');
+      await waitFor(async()=>await details.evaluate("document.images.length>="+(fs.readFileSync(path.join(__dirname,'../extensions/aster-appearance/README.md'),'utf8').match(/!\[/g)||[]).length+" && Array.from(document.images).every(img=>img.complete && img.naturalWidth>0)",target.sessionId,target.contextId),'actual Details guide images load cleanly',15000);
       const content=await details.evaluate('document.body.innerText',target.sessionId,target.contextId);
       for(const item of palettes)assert.ok(content.includes(item.name),'Details theme '+item.name);
-      for(const font of require('../extensions/aster-appearance/fonts.json'))assert.ok(content.includes(font.family),'Details font '+font.family);
+      for(const font of require('../extensions/aster-appearance/fonts.json'))assert.ok(content.includes(font.family.replace(/ Var$/,'')),'Details font '+font.family);
       result.extensionDetails={nameDescriptionIconVerified:true,themesListed:palettes.length,fontsListed:require('../extensions/aster-appearance/fonts.json').length,
         previewingThemeButton:await details.evaluate("!!document.querySelector('.extension-editor .action-label.theme:not(.disabled)')")};
       assert.equal(result.extensionDetails.previewingThemeButton,false,'The IDE Set Color Theme button, which previews on hover, is gone');
