@@ -35,7 +35,15 @@ body {
   display: flex;
   align-items: flex-start;
   gap: 6px;
+  cursor: pointer;
+  border-radius: 4px;
 }
+.repo-row:focus-visible { outline: 1px solid var(--vscode-focusBorder, #007fd4); outline-offset: 2px; }
+.repo-row .chevron { margin-top: 2px; }
+.repo-card.open .repo-row .chevron { transform: rotate(90deg); }
+/* Closed card: one line; the author row shows only while it warns. */
+.repo-card:not(.open) .repo-summary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.repo-card:not(.open) > .author-row:not(.author-warn) { display: none; }
 
 .repo-icon {
   margin-top: 1px;

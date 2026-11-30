@@ -149,7 +149,8 @@ function renderBody(ui) {
   </div>
 </div>
 <div class="repo-card" id="repoCard" hidden>
-  <div class="repo-row">
+  <div class="repo-row" id="repoToggle" role="button" tabindex="0" aria-expanded="false" aria-controls="authorRow">
+    <span class="chevron">${ICONS.chevron}</span>
     <span class="repo-icon" aria-hidden="true">${ICONS.repo}</span>
     <div class="repo-summary" id="repoSummary" hidden></div>
     <button class="refresh-btn" data-command="fetch" title="${ui.refresh}" aria-label="${ui.refresh}">${ICONS.refresh}</button>

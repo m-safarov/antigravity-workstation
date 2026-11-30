@@ -385,6 +385,7 @@ function loadView() {
     }
     append(...children) { children.forEach(child => this.appendChild(child)); }
     addEventListener(name, listener) { this.listeners[name] = listener; }
+    setAttribute(name, value) { this[name] = String(value); }
     querySelector() { return new Element('span'); }
     querySelectorAll(selector) {
       const all = this.children.flatMap(child => [child, ...child.querySelectorAll(selector)]);

@@ -1,9 +1,9 @@
 {
   "id": "workstation.git-branch-panel",
-  "version": "1.13.0",
-  "vsixSha256": "4e3ecc98025fd7f1a2213e4a27af9d9bde30494ca13ca0b0b6120770cd58699b",
+  "version": "1.14.0",
+  "vsixSha256": "e61426c2593a98832b07f2e29f3a3a30f407fd08876affa9dff4b985618de95e",
   "files": {
-    "package.json": "58156059e7befbd0f11163a15805f44e23a61895cf4a0af6708d68997b7d923c",
+    "package.json": "f0315a5e27de40ff0ef5f4780a5cc60cf01e5a0a549c775e0293ec254760350a",
     "extension.js": "12f34763ab4033246afddf434724f235d689267466922d288f9a8b7209cb8a14",
     "package.nls.json": "5bdede0d4da0be8fdf066e8d779ec702aff89b5105a3f3c2acb31f39fb19dbd5",
     "package.nls.ru.json": "c80c7d940956627b5c3fc84c81def1c65a3edabbe993ed8b3739d68b46b6b44f",
@@ -18,16 +18,16 @@
     "src/identity.js": "74c3c58e7ee8b24b6b34a51eb92d62d75fae307e7ea0d40555831f3a1a350289",
     "src/npm-scripts.js": "415ce13721a383bcf7b683fca20de4627dae71ece256e906ee50d2ff285fb82d",
     "src/panel-provider.js": "2109dbd6b436882f4f464968ed0f9229073f88826a6939a5b33ea3848259bc57",
-    "src/webview-html.js": "605476115c852d73ee1f07a329dffde3c4585ec01d6920348037cbfc7520058b",
-    "src/webview/view.css": "568357d33f91e42c041a2896f794d1de893be287703641be2ec563fc809c8646",
-    "src/webview/view.js": "b2813f246ca72a67e25933d16624dbfae32638cc8deb8885ac2a55e4dd7cd8c6",
+    "src/webview-html.js": "5faae949fe72d84b3bbeb04f62c990d8d2780e33f5043ca9ad3ece463f2134b7",
+    "src/webview/view.css": "4ffb09131a3efca6f58f446dd5f8f0c5b7f39a230e8b56cc124c6df72dc1e6b2",
+    "src/webview/view.js": "8d68c3fa571e8e2a67cbe69cdebe9f212d0611ebf102b85b9c795860a311710e",
     "src/actions/common.js": "df4b7f16ae26206ee0b8098da15b85e1cdc4d5c22a6ae9f6d375349e8331b3c2",
     "src/actions/commit-push.js": "7204a7748a30c802542202ca33afe9c68a1fd4564c38eac62c85d9dc6ef91e4c",
     "src/actions/merge.js": "08bda1f2b56ee387bc47455e78dfb73b317d96f77b7d542a40af459bf52d1269",
     "src/actions/branches.js": "956a6743bf31d3507b8a8cf186f205073179618ebe638ae99f0b869f95c17630",
     "src/actions/pull-requests.js": "a06c17bfa4633fe3186e2e4c0e45b7fd8822825fbbefb1aa6a989e9c46728aa1",
     "src/actions/repository.js": "68ca67d0f12b8c2c9b3c21147257a88f49877a3f732798c225cc6e14a530738a",
-    "README.md": "c1b01904d1a838db6e213c020b980b2bf26d94af52080520e8ee75b27d5487cf",
+    "README.md": "2d30cdf4842eb8b0d7e2281ea2846fe4594102c7b2791211ae8282a559d55089",
     "icon.png": "3f735f31301f36b0c71c6e2173351d665f0c31b917372c228d01adbb70d88523",
     "LICENSE.txt": "bfaae0aff18f1a000d36ddb068e81e3820a252b9ed5fabcd480fdfdd44012fe8"
   }

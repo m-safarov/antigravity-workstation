@@ -306,6 +306,7 @@ test('Commit suggestion derives from actual diff, redacts secrets, uses optional
     appendChild(c) { this.children.push(c); if (this.tag === 'select' && (this.children.length === 1 || c.selected)) this.value = c.value; }
     append(...cs) { cs.forEach(c => this.appendChild(c)); }
     addEventListener(n, fn) { this.listeners[n] = fn; }
+    setAttribute(n, v) { this[n] = String(v); }
     querySelector() { return new El('span'); }
     querySelectorAll(sel) { return this.children.flatMap(c => [c, ...c.querySelectorAll(sel)]).filter(c => c.tag === sel); }
   }
@@ -517,4 +518,47 @@ test('Local offline diff-aware commit suggestions produce distinct, specific mes
   const safePreview = await readSafeDiffForFiles(f.devA, ['lib/leak-check.ts'], new Map([['lib/leak-check.ts', '??']]));
   assert.equal(safePreview.diff.includes(syntheticKey), false);
   assert.ok(safePreview.diff.includes('[REDACTED]'));
+});
+
+test('The repository card is an accordion: closed by default, Enter or Space toggles it, the choice is kept and Refresh never toggles it', () => {
+  const { ENGLISH: english, renderHtml: html } = require(path.join(panelRoot, 'src/webview-html.js'));
+  assert.match(html(), /id="repoCard"[\s\S]*id="repoToggle" role="button" tabindex="0" aria-expanded="false"[\s\S]*class="chevron"[\s\S]*id="repoSummary"[\s\S]*data-command="fetch"[\s\S]*id="authorRow"/);
+  const load = saved => {
+    class El {
+      constructor(id, tag) { this.id = id; this.tag = tag; this.children = []; this.dataset = {}; this.value = ''; this.hidden = false; this.listeners = {}; this.className = ''; this.attributes = {}; }
+      set innerHTML(_v) { this.children = []; }
+      appendChild(c) { this.children.push(c); }
+      append(...cs) { cs.forEach(c => this.appendChild(c)); }
+      addEventListener(n, fn) { this.listeners[n] = fn; }
+      setAttribute(n, v) { this.attributes[n] = String(v); }
+      querySelector() { return new El('', 'span'); }
+      querySelectorAll() { return []; }
+    }
+    const map = new Map(), store = { value: saved };
+    const doc = {
+      createElement: tag => new El('', tag),
+      getElementById: id => { if (!map.has(id)) map.set(id, new El(id, ['branchSelect', 'newBranchBase', 'pullSource', 'prHead', 'prBase', 'deleteScope'].includes(id) ? 'select' : 'div')); return map.get(id); },
+      querySelectorAll: () => [], addEventListener() {}, visibilityState: 'visible',
+    };
+    const ctx = { document: doc, UI: english, window: { addEventListener() {} }, setInterval() {}, JSON, Object, Array, Map, Set, Boolean, String,
+      acquireVsCodeApi: () => ({ postMessage() {}, getState: () => store.value, setState: value => { store.value = JSON.parse(JSON.stringify(value)); } }) };
+    vm.createContext(ctx);
+    vm.runInContext(fs.readFileSync(path.join(panelRoot, 'src/webview/view.js'), 'utf8'), ctx);
+    return { card: doc.getElementById('repoCard'), toggle: doc.getElementById('repoToggle'), store };
+  };
+  const { card, toggle, store } = load(undefined);
+  assert.equal(card.className, 'repo-card', 'closed by default');
+  assert.equal(toggle.attributes['aria-expanded'], 'false');
+  const key = (name, target = toggle) => { let prevented = false; toggle.listeners.keydown({ key: name, target, preventDefault() { prevented = true; } }); return prevented; };
+  assert.equal(key('Enter'), true);
+  assert.equal(card.className, 'repo-card open', 'Enter opens it');
+  assert.equal(toggle.attributes['aria-expanded'], 'true');
+  assert.equal(store.value.repoOpen, true, 'the choice is kept while the panel lives');
+  key(' ');
+  assert.equal(card.className, 'repo-card', 'Space closes it');
+  assert.equal(key('Enter', { id: 'refresh' }), false, 'Enter on the Refresh button inside the row is that button\'s own');
+  assert.equal(card.className, 'repo-card');
+  key('a');
+  assert.equal(card.className, 'repo-card', 'other keys do nothing');
+  assert.equal(load({ repoOpen: true }).card.className, 'repo-card open', 'a panel rebuilt after it was opened opens again');
 });

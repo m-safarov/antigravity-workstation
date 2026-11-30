@@ -46,6 +46,20 @@ function toggleBlock(id) {
   setBlockOpen(id, content.hidden);
 }
 
+// The repository card is an accordion, closed by default: one line with the
+// repository, branch, ↓↑ and Refresh; open, it also shows the commit author.
+// The choice is kept while the panel lives.
+const viewState = Object.assign({ repoOpen: false }, typeof vscode.getState === 'function' ? vscode.getState() : null);
+
+function setRepoOpen(open) {
+  viewState.repoOpen = open;
+  const card = byId('repoCard');
+  if (card.classList && typeof card.classList.toggle === 'function') card.classList.toggle('open', open);
+  else card.className = open ? 'repo-card open' : 'repo-card';
+  byId('repoToggle').setAttribute('aria-expanded', String(open));
+  if (typeof vscode.setState === 'function') vscode.setState(viewState);
+}
+
 const STATUS_ICONS = {
   ok: '<svg class="icon-svg" width="14" height="14" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.4"/><path d="M5.2 8.2l1.9 1.9 3.7-3.9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   error: '<svg class="icon-svg" width="14" height="14" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.4"/><path d="M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
@@ -589,6 +603,10 @@ function onClick(event) {
     chooseForAll(choose.dataset.choose);
     return;
   }
+  if (event.target.closest('#repoToggle')) {
+    setRepoOpen(!viewState.repoOpen);
+    return;
+  }
   const header = event.target.closest('.block-header');
   if (header) toggleBlock(header.dataset.block);
 }
@@ -614,6 +632,13 @@ function createPr() {
 
 function wireControls() {
   document.addEventListener('click', onClick);
+  const repoToggle = byId('repoToggle');
+  repoToggle.addEventListener('keydown', event => {
+    if (event.target !== repoToggle || (event.key !== 'Enter' && event.key !== ' ')) return;
+    event.preventDefault();
+    setRepoOpen(!viewState.repoOpen);
+  });
+  setRepoOpen(viewState.repoOpen);
   byId('selectAll').addEventListener('change', event => selectAllFiles(event.target.checked));
   byId('commitMessage').addEventListener('input', () => {
     renderCommitSuggestion();
