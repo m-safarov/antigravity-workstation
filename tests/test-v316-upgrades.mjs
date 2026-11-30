@@ -816,7 +816,10 @@ test('High-volume parameterized stress suite (1,500+ assertions): engine semver,
   assert.ok(assertions >= 2500, `expected >= 2500 stress assertions, ran ${assertions}`);
 });
 
-test('1-time official GitHub connect: bootstrap identity parser/saver, full-reset persistence, Git Panel restart reuse, and zero-Docker GitHub MCP', async t => {
+// Off Windows the PowerShell steps run under pwsh, which tests/helpers/non-windows.mjs finds and names.
+test('1-time official GitHub connect: bootstrap identity parser/saver, full-reset persistence, Git Panel restart reuse, and zero-Docker GitHub MCP', {
+  skip: process.platform !== 'win32' && !process.env.WORKSTATION_POWERSHELL && 'needs PowerShell: install pwsh or run on Windows',
+}, async t => {
   // 1. Verify scripts/bootstrap.ps1 stays strictly 7-bit ASCII and Parse-GitHubIdentityJson / Save-GitHubAccount work cleanly
   const bootstrapSrc = fs.readFileSync(path.join(repoRoot, 'scripts/bootstrap.ps1'), 'utf8');
   for (let i = 0; i < bootstrapSrc.length; i++) {

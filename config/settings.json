@@ -397,7 +397,7 @@
   "terminal.integrated.smoothScrolling": true,
   "editor.mouseWheelScrollSensitivity": 0.8,
   "editor.fastScrollSensitivity": 3,
-  "editor.lineHeight": 25,
+  "editor.lineHeight": 1.65,
   "editor.letterSpacing": 0.3,
   "editor.padding.top": 12,
   "editor.padding.bottom": 12,

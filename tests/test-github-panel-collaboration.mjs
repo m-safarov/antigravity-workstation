@@ -217,7 +217,8 @@ test('Pull Request workflow validates head/base explicitly, detects existing PR,
   await panel.send({ command: 'createPullRequest', head: 'feat/api', base: 'main', title: 'feat(api): add health route', body: 'Ready for review' });
   assert.equal(createdRequests.length, 1);
   assert.deepEqual({ head: createdRequests[0].head, base: createdRequests[0].base }, { head: 'feat/api', base: 'main' });
-  assert.ok(panel.notices('ok').some(n => /#42/.test(n.text) && n.text.includes('https://github.com/acme/next-app/pull/42')));
+  assert.ok(panel.notices('ok').some(n => /#42/.test(n.text) && n.text.includes('https://github.com/acme/next-app/pull/42') && n.sticky === true),
+    'the message with the Pull Request link stays on screen');
 
   // 5. GitHub permission check blocks remote delete when push/admin are false (never inferred from username!)
   git(f.devA, 'switch', 'main');
@@ -561,4 +562,79 @@ test('The repository card is an accordion: closed by default, Enter or Space tog
   key('a');
   assert.equal(card.className, 'repo-card', 'other keys do nothing');
   assert.equal(load({ repoOpen: true }).card.className, 'repo-card open', 'a panel rebuilt after it was opened opens again');
+});
+
+test('A plain success message leaves after 5 seconds; errors, warnings, progress and sticky messages stay', () => {
+  const { ENGLISH: english } = require(path.join(panelRoot, 'src/webview-html.js'));
+  class El {
+    constructor(id, tag) { this.id = id; this.tag = tag; this.children = []; this.dataset = {}; this.value = ''; this.hidden = false; this.listeners = {}; this.className = ''; this.attributes = {}; }
+    set innerHTML(_v) { this.children = []; }
+    appendChild(c) { this.children.push(c); }
+    append(...cs) { cs.forEach(c => this.appendChild(c)); }
+    addEventListener(n, fn) { this.listeners[n] = fn; }
+    setAttribute(n, v) { this.attributes[n] = String(v); }
+    querySelector() { return new El('', 'span'); }
+    querySelectorAll() { return []; }
+  }
+  const map = new Map(), timers = new Map();
+  let nextTimer = 0, onMessage = null;
+  const doc = {
+    createElement: tag => new El('', tag),
+    getElementById: id => { if (!map.has(id)) map.set(id, new El(id, ['branchSelect', 'newBranchBase', 'pullSource', 'prHead', 'prBase', 'deleteScope'].includes(id) ? 'select' : 'div')); return map.get(id); },
+    querySelectorAll: () => [], addEventListener() {}, visibilityState: 'visible', documentElement: new El('html', 'html'),
+  };
+  const ctx = { document: doc, UI: english, window: { addEventListener: (name, fn) => { if (name === 'message') onMessage = fn; } }, setInterval() {},
+    setTimeout: (fn, ms) => { timers.set(++nextTimer, { fn, ms }); return nextTimer; }, clearTimeout: id => timers.delete(id),
+    JSON, Object, Array, Map, Set, Boolean, String, acquireVsCodeApi: () => ({ postMessage() {}, getState: () => undefined, setState() {} }) };
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(path.join(panelRoot, 'src/webview/view.js'), 'utf8'), ctx);
+  const notice = doc.getElementById('notice');
+  const hideTimers = () => [...timers].filter(([, timer]) => timer.ms === 5000);
+  const runHideTimers = () => { for (const [id, timer] of hideTimers()) { timers.delete(id); timer.fn(); } };
+  const show = (level, text, extra = {}) => onMessage({ data: { type: 'notice', level, text, ...extra } });
+
+  show('ok', 'Branch "next-3" was created from "main".');
+  assert.equal(notice.hidden, false, 'the message is shown first');
+  assert.equal(hideTimers().length, 1, 'one hide timer of 5 seconds');
+  runHideTimers();
+  assert.equal(notice.hidden, true, 'a plain success message leaves by itself');
+
+  // With the pointer over the panel the message waits, so nothing moves under a click; it leaves with the pointer.
+  show('ok', 'Pushed to origin/next-3.');
+  doc.documentElement.listeners.mousemove();
+  runHideTimers();
+  assert.equal(notice.hidden, false, 'the message stays while the pointer is over the panel');
+  doc.documentElement.listeners.mouseleave();
+  assert.equal(notice.hidden, true, 'it leaves when the pointer leaves the panel');
+  doc.documentElement.listeners.mouseleave();
+  show('ok', 'Commit created (abc1234).');
+  runHideTimers();
+  assert.equal(notice.hidden, true, 'with the pointer outside it leaves after 5 seconds');
+
+  show('ok', 'Commit created (abc1234).');
+  show('error', 'Push failed.');
+  assert.equal(hideTimers().length, 0, 'a new message cancels the earlier hide timer');
+  runHideTimers();
+  assert.equal(notice.hidden, false, 'an error stays until the next action');
+  assert.equal(doc.getElementById('noticeText').textContent, 'Push failed.');
+
+  for (const [level, extra] of [['warn', {}], ['info', {}], ['ok', { sticky: true }], ['ok', { action: 'signIn' }]]) {
+    show(level, 'A message that stays.', extra);
+    assert.equal(hideTimers().length, 0, level + ' ' + JSON.stringify(extra) + ' gets no hide timer');
+    assert.equal(notice.hidden, false);
+  }
+  show('clear', '');
+  assert.equal(notice.hidden, true, 'clear still hides at once');
+});
+
+test('Success messages with a link, a backup or kept changes are sticky; a plain one is not', () => {
+  const branchesSource = fs.readFileSync(path.join(panelRoot, 'src/actions/branches.js'), 'utf8');
+  const report = vm.runInNewContext('(' + branchesSource.match(/function deletionReport[\s\S]*?\n}/)[0] + ')', { tr: (ru, en) => en });
+  assert.equal(report(['old'], [], [], null).sticky, false, 'a plain deletion message leaves by itself');
+  assert.equal(report(['old'], [], [{ ref: 'refs/workstation-backup/old' }], null).sticky, true, 'a backup note stays');
+  assert.equal(report(['old'], [], [], 'feature').sticky, true, 'a kept-changes note stays');
+  assert.match(branchesSource, /panel\.notice\(report\.level, report\.text, report\.sticky \? \{ sticky: true \} : \{\}\)/);
+  assert.match(branchesSource, /panel\.notice\('ok', text, kept \|\| restored === 'restored' \|\| restored === 'conflict' \? \{ sticky: true \} : \{\}\)/);
+  assert.match(fs.readFileSync(path.join(panelRoot, 'src/actions/pull-requests.js'), 'utf8'), /\{ clear: \['prTitle', 'prBody'\], sticky: true \}/, 'the message with the Pull Request link stays');
+  assert.match(fs.readFileSync(path.join(panelRoot, 'src/actions/commit-push.js'), 'utf8'), /Open a Pull Request in the section below\.`\), \{ sticky: true \}\)/);
 });

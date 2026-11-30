@@ -146,7 +146,7 @@
   {
     "id": "workstation.git-branch-panel",
     "name": "Git Branch Panel",
-    "version": "1.14.0",
+    "version": "1.15.0",
     "description": "GitHub panel in Explorer: commit, push, pull, branches, pull requests and npm scripts under your GitHub account.",
     "category": "Other",
     "source": "local-vsix"
@@ -162,7 +162,7 @@
   {
     "id": "workstation.aster-appearance",
     "name": "Aster Atelier",
-    "version": "2.0.0",
+    "version": "2.0.1",
     "description": "22 eye-friendly themes (12 dark, 10 light) and 10 coding fonts with ligatures in one studio.",
     "category": "Other",
     "source": "local-vsix"

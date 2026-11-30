@@ -5,6 +5,14 @@ const vscode = acquireVsCodeApi();
 // check only covers changes the editor's file watcher does not report.
 const REFRESH_INTERVAL_MS = 20000;
 const SUGGEST_DEBOUNCE_MS = 450;
+// A plain success message leaves after this time; errors, warnings, progress and
+// messages the extension marks sticky (a link, a backup, kept changes) stay.
+const NOTICE_HIDE_MS = 5000;
+let noticeTimer = null;
+// The panel moves up when the message goes, so while the pointer is over the
+// panel the message waits and leaves when the pointer does: nothing jumps under a click.
+let pointerInPanel = false;
+let hideWhenPointerLeaves = false;
 let state = null;
 let busy = false;
 let renderedFilesKey = '';
@@ -561,10 +569,22 @@ function renderControls() {
   byId('deleteButton').textContent = UI.deleteButton + (deleteSelection().length ? ' (' + deleteSelection().length + ')' : '');
 }
 
+function hideNoticeLater() {
+  noticeTimer = null;
+  if (pointerInPanel) hideWhenPointerLeaves = true;
+  else byId('notice').hidden = true;
+}
+
 function showNotice(message) {
   const notice = byId('notice');
+  if (noticeTimer && typeof clearTimeout === 'function') clearTimeout(noticeTimer);
+  noticeTimer = null;
+  hideWhenPointerLeaves = false;
   notice.hidden = message.level === 'clear';
   if (notice.hidden) return;
+  if (message.level === 'ok' && !message.sticky && !message.action && typeof setTimeout === 'function') {
+    noticeTimer = setTimeout(hideNoticeLater, NOTICE_HIDE_MS);
+  }
   notice.className = 'status-bar status-' + message.level;
   const iconEl = byId('noticeIcon');
   if (iconEl) iconEl.innerHTML = STATUS_ICONS[message.level] || STATUS_ICONS.info;
@@ -632,6 +652,16 @@ function createPr() {
 
 function wireControls() {
   document.addEventListener('click', onClick);
+  const page = document.documentElement;
+  if (page && page.addEventListener) {
+    page.addEventListener('mousemove', () => { pointerInPanel = true; });
+    page.addEventListener('mouseleave', () => {
+      pointerInPanel = false;
+      if (!hideWhenPointerLeaves) return;
+      hideWhenPointerLeaves = false;
+      byId('notice').hidden = true;
+    });
+  }
   const repoToggle = byId('repoToggle');
   repoToggle.addEventListener('keydown', event => {
     if (event.target !== repoToggle || (event.key !== 'Enter' && event.key !== ' ')) return;

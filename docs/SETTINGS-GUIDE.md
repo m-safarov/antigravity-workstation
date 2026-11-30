@@ -49,7 +49,7 @@ GitHub main → scripts/bootstrap.ps1 (Windows 10/11)
 ### 3.1 Курсор и спокойный редактор
 - `editor.cursorBlinking: smooth`, `editor.cursorSmoothCaretAnimation: on`, `editor.cursorWidth: 2` — плавный тонкий курсор; тест `test:calm-typescript:editor` проверяет анимацию и ширину **2px** в реальном рендере.
 - `editor.renderLineHighlight: none`, `editor.matchBrackets: never`. Линия области `{ }` видна только у блока под курсором (`editor.guides.bracketPairs` и `bracketPairsHorizontal: active`, `highlightActiveBracketPair: true`); линии отступов выключены.
-- `editor.minimap.enabled: false`, узкие скроллбары 8px, smoothScrolling везде, `editor.lineHeight: 25`, `letterSpacing: 0.3`, padding 12/12 — комфортная плотность кода.
+- `editor.minimap.enabled: false`, узкие скроллбары 8px, smoothScrolling везде, `editor.lineHeight: 1.65`, `letterSpacing: 0.3`, padding 12/12 — комфортная плотность кода. Значение меньше 8 IDE читает как множитель размера шрифта: при 15 px строка 25 px (как раньше), а при любом размере из Aster (8–40) строки не налезают друг на друга (с 3.20.0; раньше было 25 px при любом шрифте).
 
 ### 3.2 Видимые, но спокойные диагностики (Error Lens) — решение «жёлтых блоков»
 Проблема: расширение Tailwind публикует подсказки вида `The class 'gap-[24px]' can be written as 'gap-6'` как diagnostics (Warning/Info), а Error Lens рисовал их **сплошными оранжевыми блоками на всю строку**.
@@ -95,7 +95,7 @@ GitHub main → scripts/bootstrap.ps1 (Windows 10/11)
 - Подсказки «can be written as» приходят отсюда — их вид управляется Error Lens (см. §3.2).
 
 ### 3.8 Шрифты — «весь IDE одним шрифтом»
-- `editor.fontFamily: 'JetBrains Mono', 'Cascadia Code', monospace`, `fontSize: 15`, `fontWeight: 400`, `fontLigatures: true`, `lineHeight: 25`.
+- `editor.fontFamily: 'JetBrains Mono', 'Cascadia Code', monospace`, `fontSize: 15`, `fontWeight: 400`, `fontLigatures: true`, `lineHeight: 1.65` (× размер шрифта = 25 px при 15).
 - Все 10 font-family ключей (`editor`, `terminal.integrated`, `debug.console`, `chat`, `chat.editor`, `editor.inlayHints`, `editor.inlineSuggest`, `notebook.output`, `notebook.markup`, `scm.input`) уже в `config/settings.json` = `'JetBrains Mono', monospace` — на чистом ПК шрифт сразу везде, без открытия студии Aster. `terminal.integrated.fontSize: 14`, cursor line/2px.
 - `workbench.settings.applyToAllProfiles` — **12 ключей-семейств** (`editor.fontFamily`, `terminal.integrated.fontFamily`, `debug.console.fontFamily`, `chat.editor.fontFamily`, `chat.fontFamily`, `editor.inlayHints.fontFamily`, `editor.inlineSuggest.fontFamily`, `notebook.output.fontFamily`, `notebook.markup.fontFamily`, `scm.inputFontFamily`, `editor.fontSize`, `window.zoomLevel`) — шрифт применяется ко **всем профилям** IDE и ко всем поверхностям, которые вообще регистрирует хост. Список font-family ключей — единственный источник `FONT_FAMILY_KEYS` в `extensions/aster-appearance/appearance.cjs`: его используют студия Aster и установщик, а тест проверяет, что каждый ключ задан в config и в `applyToAllProfiles`.
 - ⚠️ Не добавлять туда ключи, которых нет в registry хоста: legacy `notebook.outputFontFamily` строка в коде хоста есть, но настройка незарегистрирована — проверено живым CI-тестом, из-за неё установка падала.

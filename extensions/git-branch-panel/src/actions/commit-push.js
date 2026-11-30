@@ -114,7 +114,7 @@ async function push(panel) {
       await runGit(['switch', '-c', featureBranch], cwd, VISIBLE);
       await pushCurrentBranch(panel, cwd, featureBranch);
       panel.notice('ok', tr(`Создана ветка "${featureBranch}" и отправлена в GitHub. Открой Pull Request в блоке ниже.`,
-        `Created branch "${featureBranch}" and pushed to GitHub. Open a Pull Request in the section below.`));
+        `Created branch "${featureBranch}" and pushed to GitHub. Open a Pull Request in the section below.`), { sticky: true });
       return;
     }
     if (choice !== pushDirect) return;

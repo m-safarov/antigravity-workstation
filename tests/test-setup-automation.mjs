@@ -369,12 +369,15 @@ test('Full installer reports real skill completion, preserves IDE approvals in s
   assert.ok(skillMessages.at(-1).includes(`[${bundledSkills}/${bundledSkills}] 100%`));
   assert.ok(skillMessages.some(line => line.includes('workstation-frontend-mentor')));
   assert.ok(skillMessages.some(line => line.includes('workstation-practice')));
-  const backups = path.join(home, '.gemini/backups');
-  const before = fs.readdirSync(backups);
-  const preview = execFileSync(process.execPath, [path.join(root, 'bin/workstation-setup.js'), 'backup', '--dry-run'],
-    { encoding: 'utf8', env: { ...process.env, USERPROFILE: home, APPDATA: path.join(home, 'AppData/Roaming'), LOCALAPPDATA: path.join(home, 'AppData/Local') } });
-  assert.match(preview, /DRY-RUN/);
-  assert.deepEqual(fs.readdirSync(backups), before, 'Manual backup preview must not write a backup');
+  // The command-line tool itself runs on Windows only ("supports Windows 10/11 only"), so its preview is checked there.
+  if (process.platform === 'win32') {
+    const backups = path.join(home, '.gemini/backups');
+    const before = fs.readdirSync(backups);
+    const preview = execFileSync(process.execPath, [path.join(root, 'bin/workstation-setup.js'), 'backup', '--dry-run'],
+      { encoding: 'utf8', env: { ...process.env, USERPROFILE: home, APPDATA: path.join(home, 'AppData/Roaming'), LOCALAPPDATA: path.join(home, 'AppData/Local') } });
+    assert.match(preview, /DRY-RUN/);
+    assert.deepEqual(fs.readdirSync(backups), before, 'Manual backup preview must not write a backup');
+  }
 });
 
 test('Extension success requires actual CLI registration; a success message alone cannot pass', t => {

@@ -12,4 +12,6 @@
 | **Светлые (10)** | Latte Mist · Catppuccin Latte · Latte Cream · One Light · GitHub Light · Tokyo Night Light · Bluloco Light · Flexoki Light · IntelliJ Light · Xcode Light |
 | **Шрифты (10)** | JetBrains Mono · Fira Code · Cascadia Code · Victor Mono · Monaspace Krypton · Iosevka · IBM Plex Mono · Geist Mono · Rec Mono Linear · Maple Mono |
 
+Свои цвета для темы Aster (`"[Aster One Dark Pro]"` в `editor.tokenColorCustomizations` или `editor.semanticTokenColorCustomizations`) остаются при любой яркости и контрасте и выигрывают у них.
+
 Источники палитр и лицензии — [THEMES.md](https://github.com/m-safarov/antigravity-workstation/blob/main/extensions/aster-appearance/THEMES.md).

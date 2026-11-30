@@ -133,7 +133,9 @@ test('Doctor fails missing required extensions and damaged installed agents/hook
   f.customRoots.cliPath = healthyCli;
   f.install();
   const healthy = runDoctor({ customRoots: { ...f.customRoots, cliPath: healthyCli }, log() {} });
-  assert.deepEqual(healthy.failures, [], 'An unchanged isolated installation must pass all applicable checks');
+  // Doctor also checks the operating system: off Windows (a cloud test run) that one check fails by design.
+  const failures = healthy.failures.filter(check => process.platform === 'win32' || check.name !== 'Windows OS');
+  assert.deepEqual(failures, [], 'An unchanged isolated installation must pass all applicable checks');
   assert.ok(healthy.checks.some(c => c.category === 'Payload' && c.status === 'pass'));
   const cliPath = fakeInventory(f, catalog.filter(e => e.id !== 'esbenp.prettier-vscode'));
   fs.unlinkSync(path.join(f.env.geminiConfigDir, 'workstation-unified/guides/design.md'));

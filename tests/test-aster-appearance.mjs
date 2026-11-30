@@ -261,6 +261,51 @@ test('a palette is applied as its own IDE theme: personal colours stay, Aster 1.
   }
   assert.deepEqual(themes.tuning({brightness:99,contrast:-99}),{brightness:30,contrast:-20});
 });
+test('brightness and contrast keep the rules a user writes into an Aster theme block, and the user\'s colours win',()=>{
+  const dracula=themes.find('Dracula'),scope='[Aster Dracula]',TUNING='Aster Atelier · tuning';
+  const italic={scope:'comment',settings:{fontStyle:'italic'}},green={name:'my strings',scope:['string'],settings:{foreground:'#00ff00'}};
+  const values={'editor.tokenColorCustomizations':{[scope]:{comments:'#ff0000',textMateRules:[italic,green]}},
+    'editor.semanticTokenColorCustomizations':{[scope]:{rules:{'property.readonly':'#ff00ff'}}},
+    'asterAppearance.brightness':0,'asterAppearance.contrast':0};
+  const read=key=>values[key],apply=changes=>{for(const [key,value] of Object.entries(structuredClone(changes)))values[key]=value;};
+  const tokens=()=>values['editor.tokenColorCustomizations'][scope],semantic=()=>values['editor.semanticTokenColorCustomizations'][scope];
+  const userTokens={comments:'#ff0000',textMateRules:[italic,green]},userSemantic={rules:{'property.readonly':'#ff00ff'}};
+  // Untuned, the blocks are the user's alone and nothing is written.
+  const untouched=themes.themeChanges(read,dracula,{brightness:0,contrast:0});
+  assert.equal(untouched['editor.tokenColorCustomizations'],undefined);assert.equal(untouched['editor.semanticTokenColorCustomizations'],undefined);
+  // Tuned: Aster's rules first, the user's short key repeated after them, the user's own rules last.
+  for(const level of [{brightness:30,contrast:30},{brightness:-10,contrast:20}]){
+    apply(themes.themeChanges(read,dracula,level));
+    const rules=tokens().textMateRules,aster=rules.filter(rule=>rule.name===TUNING);
+    assert.equal(tokens().comments,'#ff0000','the short key stays');
+    assert.equal(aster.length,dracula.tokenColors.length+1,'one tuning rule per palette rule and one repeat of comments');
+    assert.deepEqual(rules.slice(-2),[italic,green],'the user\'s rules come last, once, unchanged');
+    assert.deepEqual(rules[dracula.tokenColors.length],{name:TUNING,scope:['comment','punctuation.definition.comment'],settings:{foreground:'#ff0000'}},'the user\'s comment colour follows the tuning');
+    assert.equal(semantic().rules['property.readonly'],'#ff00ff');
+    assert.equal(semantic().rules.keyword,themes.blocks(dracula,{},level).semantic.rules.keyword,'palette keys follow the tuning');
+  }
+  // Another theme: Aster's part leaves the Dracula block, the user's part stays.
+  apply(themes.themeChanges(read,themes.find('One Dark Pro')));
+  assert.deepEqual(tokens(),userTokens);assert.deepEqual(semantic(),userSemantic);
+  apply(themes.themeChanges(read,dracula,{brightness:30,contrast:30}));
+  // Back to 0: only what the user wrote remains.
+  apply(themes.themeChanges(read,dracula,{brightness:0,contrast:0}));
+  assert.deepEqual(tokens(),userTokens);assert.deepEqual(semantic(),userSemantic);
+  // A user's own semantic block with a palette key is left alone while untuned.
+  values['editor.semanticTokenColorCustomizations'][scope]={rules:{comment:'#123456'}};
+  assert.equal(themes.themeChanges(read,dracula,{brightness:0,contrast:0})['editor.semanticTokenColorCustomizations'],undefined);
+  // A block written by Aster 2.0.0 (unnamed palette rules) with a rule the user added after it.
+  const old=themes.blocks(dracula,{},{brightness:20,contrast:10}).tokens.textMateRules.map(({name,...rule})=>rule);
+  values['editor.tokenColorCustomizations'][scope]={textMateRules:[...old,italic]};
+  apply(themes.themeChanges(read,dracula,{brightness:-20,contrast:0}));
+  assert.equal(tokens().textMateRules.length,dracula.tokenColors.length+1,'the old unnamed rules are replaced, not repeated');
+  assert.deepEqual(tokens().textMateRules.at(-1),italic);
+  apply(themes.themeChanges(read,dracula,{brightness:0,contrast:0}));
+  assert.deepEqual(tokens(),{textMateRules:[italic]});
+  // A pure Aster 2.0.0 block disappears at 0, as before.
+  values['editor.tokenColorCustomizations'][scope]={textMateRules:old};
+  assert.equal(themes.themeChanges(read,dracula,{brightness:0,contrast:0})['editor.tokenColorCustomizations'][scope],undefined);
+});
 test('ten real OFL font families: pinned upstream sources, licences, payload hashes and sfnt headers; removed families are gone',()=>{
   assert.deepEqual(fonts.map(f=>f.family),['JetBrains Mono','Fira Code','Cascadia Code','Victor Mono','Monaspace Krypton Var','Iosevka','IBM Plex Mono','Geist Mono','Rec Mono Linear','Maple Mono']);
   assert.deepEqual(fs.readdirSync(path.join(source,'fonts')).sort(),fonts.map(font=>font.id).sort(),'only bundled families have a folder');

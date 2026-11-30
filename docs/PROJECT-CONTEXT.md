@@ -4,7 +4,7 @@
 сессия (человек или AI) за 5 минут понимает, что это за проект, что уже сделано,
 какие настройки зачем стоят и где лежат ограничения. Подробности — в ссылках.
 
-Последнее обновление: 30 ноября 2026, setup **3.19.0**, Aster Atelier **2.0.0**, Git Branch Panel **1.14.0**,
+Последнее обновление: 30 ноября 2026, setup **3.20.0**, Aster Atelier **2.0.1**, Git Branch Panel **1.15.0**,
 Calm TypeScript **3.5.2**, Workstation Stability **1.5.0**,
 протестированные IDE — **Antigravity IDE 2.9.0 и 2.8.0** (2.7.0 и 2.6.0 сняты с поддержки в 3.19.0; любые будущие версии — через `schema-verified` / `portable-fallback`).
 
@@ -83,7 +83,7 @@ Google — `C:\Users\<имя>\AppData\Local\Programs\Antigravity IDE`. Для с
 | Теги | `editor.linkedEditing: true` вместо расширения Auto Rename Tag (`RETIRED_EXTENSIONS: true`) | Встроенное переименование пары тегов в HTML/JSX/TSX (TS ≥ 5.1) |
 | Unicode | `unicodeHighlight.ambiguousCharacters/invisibleCharacters: true`, `allowedLocales: {_os:false,_vscode:false}`, без комментариев и строк | Кириллица внутри имён (`сount`) и невидимые символы подсвечиваются; русские слова — нет |
 | Explorer | `explorer.fileNesting` (lock-файлы под `package.json`, `tsconfig.*`, конфиги под `vite.config.*`, `.env.*`) | Короткий список файлов |
-| Вид | `minimap: false`, `renderLineHighlight: none`, `fontLigatures: true`, шрифт JetBrains Mono | Спокойный экран, лигатуры `=== !== =>` |
+| Вид | `minimap: false`, `renderLineHighlight: none`, `fontLigatures: true`, шрифт JetBrains Mono, `editor.lineHeight: 1.65` (× размер шрифта, с 3.20.0) | Спокойный экран, лигатуры `=== !== =>`; крупный шрифт Aster не налезает на строки |
 | Тема | `workbench.colorTheme: Aster One Dark Pro` + `asterAppearance.theme: One Dark Pro` | С Aster 2.0 палитры — настоящие темы IDE (см. раздел 4) |
 | Терминал | профиль по умолчанию **Git Bash** | Команды как в учебных материалах |
 | Агент | `chat.tools.terminal.autoApprove: {"/.*/": true}`; `~/.gemini/antigravity/settings.json` `permissions.allow` = `command(*)`, `read_file(*)`, `write_file(*)`, `read_url(*)`, `unsandboxed(*)`, `mcp(*)` (как нативный грант; `lib/config-merge.js` теперь добавляет их и при обновлении); MCP Allow, Secure Mode выключен | Пользователь 16.11.2026 явно попросил: агент не спрашивает. В `GEMINI.md` — правила Git Bash (пути `/d/react`, `--yes`, читать ошибку) |
@@ -106,6 +106,14 @@ Google — `C:\Users\<имя>\AppData\Local\Programs\Antigravity IDE`. Для с
 - **Скорость:** одно чтение настроек на применение, пишутся только изменённые
   ключи, быстрые клики объединяются (`wantedTheme` в `studio.cjs`) — тест
   проверяет точный список `config.update`.
+- **Свои цвета пользователя в блоке темы (2.0.1):** все token-правила тюнинга
+  называются `Aster Atelier · tuning`; блок 2.0.0 без имён узнаётся по первым
+  правилам с порядком scopes палитры. `blockChanges` (`themes.cjs`) ставит часть
+  Aster первой, затем повтор коротких ключей пользователя (`comments`, `strings` …
+  — `TOKEN_GROUPS`, иначе их перекрыл бы тюнинг) и его `textMateRules`; при 0/0 и
+  при смене темы остаётся только часть пользователя. Semantic: блок считается
+  записанным Aster, только если в нём есть все ключи палитры; ключи палитры там
+  пересчитываются (ограничение), остальные ключи пользователя остаются.
 - **Живой предпросмотр:** страница грузит `color.cjs` и тот же `codeInk()`,
   что и расширение; ползунки яркости/контраста сразу перекрашивают пример кода.
 - **Ошибки в темах:** палитры используют ту же прозрачность, что профиль
@@ -180,6 +188,12 @@ GitHub): скрипты из `package.json` (корень или папки пе
   добавлена в аккаунт GitHub. Это не ошибка панели — человек добавляет почту
   на github.com/settings/emails (старые commits привяжутся сами) или входит в
   GitHub в редакторе.
+- **Сообщения (1.15.0):** `ok` скрывается в webview через 5 с (`NOTICE_HIDE_MS`
+  в `view.js`), новое сообщение сбрасывает таймер. Если курсор над панелью
+  (`mousemove`), сообщение ждёт `mouseleave`: панель не сдвигается под щелчком. Остаются ошибки, `warn`,
+  `info` и `ok` с `action` или `{ sticky: true }` — так помечены ссылка на PR,
+  «создана ветка — открой PR», заметки об отложенных изменениях и отчёт удаления
+  с резервной копией или stash.
 - **Скорость:** чтения состояния идут параллельно (`collectState`); скрытая
   панель не обновляется; watcher пропускает `node_modules`, `.git/objects`,
   `.git/logs`, `*.lock`; опрос из webview раз в 20 с (раньше 5 с).
@@ -208,6 +222,7 @@ GitHub): скрипты из `package.json` (корень или папки пе
 | 3.15.3 / 1.9.0 | Git Branch Panel **1.9.3**: автор commit — вошедший в редакторе аккаунт GitHub (collaborator — от своего имени, владелец — только свои commits), без запроса публичного профиля владельца; догадка ранних версий о владельце удаляется из `--local` config (раздел 4a) |
 | 3.15.4 / 1.9.0 | По просьбе 26.11.2026 «все commits — от своего аккаунта, не от имени аккаунта Google»: Git Branch Panel **1.9.4** без входа принимает из git только адрес GitHub (почта Google → «Нужно войти в GitHub.», предупреждение и «не аккаунт GitHub» в строке автора); в `rules/GEMINI.template.md` раздел **Git**: агент не меняет `git config`, не берёт имя/почту Google и не делает commit без адреса `…@users.noreply.github.com`; README и промпты установки советуют «Войти в GitHub» и адрес noreply |
 | 3.16.0 / 1.9.0 | Ускорение установки в 3–5× (1-запросный batch Marketplace metadata, 4-поточная загрузка VSIX, батч-регистрация шрифтов Aster по ≤20 TTF на процесс, SHA-256 переиспользование Git Branch Panel, commit-pinned кэш ZIP в `bootstrap.ps1`), фирменный терминал **MANCHO SETTING ANTIGRAVITY** с прогресс-баром, кэш-баст CDN в README (`?t=...` + `Cache-Control: no-cache`), **1-разовая официальная авторизация GitHub через браузер** (`gh auth login` → Windows Credential Manager + глобальный `id+login@users.noreply.github.com` + `github-account.json`, сохраняемый при рестартах и Command 1), **GitHub MCP без Docker** (`workstation-github-mcp.mjs`), интерактивная привязка `default-repo.json`, строгая изоляция только Antigravity IDE (`product.json` + изоляция `agent-browser`), **Git Branch Panel 1.10.0** (2 вызова `git.exe`, `--porcelain=v2`, 0-spawn `.git/config` + канонизация 8.3 путей `realpathSync.native`, `NOISE` для Next.js/Turbo/Vercel, нативный Diff View, стиль последних 5 коммитов + LRU-кэш + `↻`, защита командного `main`, Auto-Stash Pull, 1-клик `default-repo`, подхват `github-account.json`), **Workstation Stability 1.4.4** (пауза `jelly-patch` на blur + 30fps throttle, `workbench-ui` backoff 6s), Next.js/React ключи в `settings.json` (286), Cloudflare Worker Edge Cache (`X-Cache: MISS/HIT/BYPASS`) |
+| 3.20.0 / 2.0.1 | По выбору пользователя 30.11.2026: `editor.lineHeight: 1.65` (множитель, при 15 px = 25 px) вместо 25 px — крупный шрифт Aster не налезает на строки; Aster 2.0.1 — в блоке `[Aster <тема>]` ползунки меняют только свои правила (имя `Aster Atelier · tuning`), правила, короткие ключи (`comments` …) и semantic-ключи пользователя остаются и выигрывают; Git Branch Panel 1.15.0 — успех исчезает через 5 с (кроме `sticky`); весь `npm test` проходит на Linux (`tests/helpers/non-windows.mjs`), облачное окружение «setting claude» ставит Node 24 и pwsh (setup-скрипт). |
 | 3.19.0 / 2.0.0 | Большая переработка 30.11.2026: Aster 2.0 — 22 настоящие темы IDE (+5 тёмных, +5 светлых), миграция 1.x, картинки «Подробностей» RU/EN/TJ; удалены Jelly Cursor («установка повреждена»), Oxc, Path/npm Intellisense, Import Cost; исправлен автоимпорт (маски dist/build/out); Stability 1.5.0 без фонового updater и патчей чужих расширений; IDE 2.7.0/2.6.0 сняты; bootstrap без вопросов, удаляет скачанные файлы, бэкапы ограничены 3 копиями; архив установки 20.9 → 10.1 МБ. Проверено в Linux-сборке IDE 2.9.0 под xvfb. |
 | 3.17.0 / 1.10.1 | **Git Branch Panel 1.12.1**: единая компактная карточка репозитория и автора (дублирующий footer удалён), чёткие inline SVG-иконки, кнопка **`↻`** в заголовке `GitHub` (`syncFromGitHub` с `git fetch --all --prune`) и явное подтверждение у кнопки обновления в карточке; исправлена работа в Windows ConPTY / MSYS2 `UCRT64` (пауза 300 мс после инициализации свежего терминала чтобы не терялась первая буква `git`/`npm`, учёт `lastCwd` без лишнего `cd`, завершение `waitForEnd` по `event.terminal` и EOF потока, мгновенный автопереход на нативный `git.exe` при `exit 127` / `command not found`, таймаут видимого `fetch` 60 с); быстрый запуск **`npm-скриптов`** (`NPM_SHELL_INTEGRATION_WAIT_MS=700` + кэш отсутствия shell integration → 0 мс для последующих скриптов, 0 мс ручной Refresh, ранняя остановка `collectOutput` сразу после обнаружения URL, автоматический baseline-aware loopback TCP-зонд для dev-серверов даже без shell integration, расширенный `findLocalUrl` и очистка таймеров `restart()`/`dispose()`); пауза 20 с фонового опроса при неактивном окне IDE (`window.state.focused`), закрытие `outputChannel`, лимит `repositoryAuthors` (≤100); умный diff+AI-анализатор с таймаутом 15 с. **Workstation Stability 1.4.6 + Aster Atelier 1.10.1 + Calm TypeScript 3.5.1**: 12 тем (One Dark Obsidian/Carbon, Latte Mist/Cream), разделение `functionCall`/`library`, HTTPS-картинки Details, автоочистка зависших/битых lock-файлов (`maintenance.lock`, `install.lock`, `aster-application-scope-*.lock`) после сбоев и перезагрузок, остановка дочернего процесса `gallery-updates` и очистка `.tmp` при dispose, лимит `reviewNotices` (≤32), дедупликация OutputChannel в `profile.cjs`, `WeakSet` + защищённый `setDecorations` + сериализованный `resetManagedSettings` в Calm TypeScript |
 
@@ -216,15 +231,20 @@ Aster actual Antigravity appearance, Verify Aster VSIX build).
 
 ## 6. Тесты и проверка
 
-- `npm test` — основной набор (`node:test`). Node 24 в облачной сессии —
-  `/opt/nvm/versions/node/v24.22.3/bin` (по умолчанию стоит 22). С 3.11.0 `lib/paths.js` на
-  не-Windows использует обычные пути, поэтому в Linux падает только **~16
-  тестов**, которым нужен Windows (в 3.19.0 — 18) (`powershell.exe`, `tar.exe`, реестр).
-  Правильная проверка — сравнить список падений до и после правок. Настоящая
-  проверка Windows — в GitHub Actions после push. `pwsh` в облаке нет: код
-  `.ps1` проверяется только в Actions.
-- Тесты Aster: `node --test tests/test-aster-appearance.mjs tests/test-aster-studio.mjs tests/test-aster-themes.mjs tests/test-aster-comments.mjs`
-  (2 теста VSIX падают на Linux из-за `tar.exe` — это нормально).
+- `npm test` — основной набор (`node:test`). С 3.20.0 он **полностью зелёный и
+  на Linux**: `node --import ./tests/helpers/non-windows.mjs` перед тестами
+  подставляет во временную папку Windows-утилиты установщика — `System32\tar.exe`
+  (распаковка VSIX через `tests/helpers/unzip-stdin.cjs`), `npm.cmd`,
+  `powershell.exe` → `pwsh` и `GIT_BASH_PATH` → системный bash; на Windows ничего не
+  меняется. На Linux 0 падений и 25 пропусков (тесты только для Windows, с
+  `skip: process.platform !== 'win32'`). Любое падение — настоящая ошибка, не
+  «нужен Windows». Node младше 24 → одно сообщение и выход.
+- Облачное окружение «setting claude» (setup-скрипт с 3.20.0) делает Node 24
+  (`/opt/node24`) основным через ссылки в `/root/.local/bin` и ставит PowerShell
+  7.4.6 (`pwsh`). Если сессия запущена без него: `PATH=/opt/node24/bin:$PATH npm test`.
+  Настоящая проверка Windows — по-прежнему GitHub Actions после push.
+- Тесты Aster: `node --import ./tests/helpers/non-windows.mjs --test tests/test-aster-appearance.mjs tests/test-aster-studio.mjs tests/test-aster-themes.mjs tests/test-aster-comments.mjs`
+  (без `--import` тесты VSIX на Linux не найдут `tar.exe`).
 - `node scripts/audit-tracked-files.cjs` — `issues` должен быть пустым.
 - Мусора `languagepacks.json` в корне больше нет (пути исправлены); если
   появится — удалить перед commit.
@@ -326,7 +346,11 @@ Helper 1.3.29+ восстанавливает управляемое значе�
 - **Не проверено в живой IDE на Windows:** shell integration Git Bash
   (`--login -i`) для терминалов `GitHub` и `npm: …` — при её отсутствии
   работают запасные пути (фоновый git, `sendText`) без поиска адреса.
-- **Не проверено на Windows-ПК пользователя (3.19.0):** bootstrap без вопросов, удаление скачанных файлов, вход GitHub — проверяются только тестами и GitHub Actions; Aster 2.0 и Stability 1.5.0 проверены в Linux-сборке IDE 2.9.0 под xvfb.
+- **Aster, semantic-блок темы:** ключ палитры (например `comment`), переопределённый
+  пользователем в `editor.semanticTokenColorCustomizations["[Aster <тема>]"]`, при
+  включённых яркости/контрасте пересчитывается Aster (свои ключи вне палитры и все
+  token-правила сохраняются).
+- **Не проверено на Windows-ПК пользователя (3.19.0–3.20.0):** bootstrap без вопросов, удаление скачанных файлов, вход GitHub — проверяются только тестами и GitHub Actions; Aster 2.0 и Stability 1.5.0 проверены в Linux-сборке IDE 2.9.0 под xvfb.
 - **Подсветка unicode:** слово только из «похожих» кириллических букв (`с`,
   `бо`) в JSX-тексте будет подсвечено.
 

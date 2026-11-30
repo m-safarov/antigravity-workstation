@@ -128,7 +128,8 @@ async function switchBranch(panel, request) {
   if (kept) text += tr(` Изменения ветки "${state.branch}" отложены до возвращения на неё.`, ` Changes of "${state.branch}" are kept until you return to it.`);
   if (restored === 'restored') text += tr(' Отложенные изменения этой ветки возвращены.', ' The kept changes of this branch are back.');
   if (restored === 'conflict') text += tr(' Отложенные изменения не применились: они в git stash.', ' The kept changes could not be applied: they are in git stash.');
-  panel.notice('ok', text);
+  // A note about kept changes stays on screen; a plain switch message leaves by itself.
+  panel.notice('ok', text, kept || restored === 'restored' || restored === 'conflict' ? { sticky: true } : {});
 }
 
 async function validateDeleteNames(cwd, names) {
@@ -317,7 +318,7 @@ function deletionReport(deleted, failed, backups, keptBranch) {
   if (backups.length) notes += tr(' Резервная копия: ', ' Backup: ') + backups.map(backup => backup.ref).join(', ') + '.';
   if (keptBranch) notes += tr(` Изменения ветки "${keptBranch}" сохранены в git stash.`, ` Changes of "${keptBranch}" are kept in git stash.`);
   const done = tr('Удалено: ', 'Deleted: ') + (deleted.join(', ') || tr('нет', 'none'));
-  if (!failed.length) return { level: 'ok', text: done + '.' + notes };
+  if (!failed.length) return { level: 'ok', text: done + '.' + notes, sticky: Boolean(notes) };
   return { level: 'warn', text: done + tr('. Не удалось: ', '. Failed: ') + failed.map(item => `${item.name} (${item.error})`).join('; ') + notes };
 }
 
@@ -351,7 +352,7 @@ async function deleteBranches(panel, request) {
   }
   if (scope !== 'local') await tryFetch(cwd, state.remote, remoteName);
   const report = deletionReport(deleted, failed, backups, keptBranch);
-  panel.notice(report.level, report.text);
+  panel.notice(report.level, report.text, report.sticky ? { sticky: true } : {});
 }
 
 module.exports = { newBranch, switchBranch, deleteBranches, findSafeSwitchTarget };

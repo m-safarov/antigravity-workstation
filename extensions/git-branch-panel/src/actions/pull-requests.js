@@ -122,7 +122,7 @@ async function createPullRequest(panel, request) {
   const pr = created.data;
   panel.post({ type: 'prResult', pr: { number: pr.number, title: pr.title, url: pr.html_url, state: pr.state || 'open', existing: false, head: headBranch, base: baseBranch } });
   panel.notice('ok', tr(`Pull Request #${pr.number} создан (${headBranch} → ${baseBranch}): ${pr.html_url}`,
-    `Pull Request #${pr.number} created (${headBranch} → ${baseBranch}): ${pr.html_url}`), { clear: ['prTitle', 'prBody'] });
+    `Pull Request #${pr.number} created (${headBranch} → ${baseBranch}): ${pr.html_url}`), { clear: ['prTitle', 'prBody'], sticky: true });
   return pr;
 }
 

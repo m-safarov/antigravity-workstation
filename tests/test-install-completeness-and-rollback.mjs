@@ -166,11 +166,12 @@ test('Doctor fails when a managed extension has duplicate active registrations o
   runInstaller({
     repoRoot, customRoots, skipExtensions: true, skipFont: true, skipAgentBrowser: true, skipPermissions: true, log() {},
   });
-  // Create a fake CLI so Doctor inspects extensionsDir.
-  const fakeCli = path.join(base, 'fake-cli.cmd');
+  // Create a fake CLI so Doctor inspects extensionsDir: a .cmd file on Windows, a shell script elsewhere.
   const catalog = require('../config/extensions.json');
-  const lines = catalog.map(ext => `echo ${ext.id}@${ext.version || '1.0.0'}`).join('\r\n');
-  fs.writeFileSync(fakeCli, '@echo off\r\n' + lines + '\r\n');
+  const inventory = catalog.map(ext => `${ext.id}@${ext.version || '1.0.0'}`);
+  const fakeCli = path.join(base, process.platform === 'win32' ? 'fake-cli.cmd' : 'fake-cli');
+  if (process.platform === 'win32') fs.writeFileSync(fakeCli, '@echo off\r\n' + inventory.map(line => 'echo ' + line).join('\r\n') + '\r\n');
+  else fs.writeFileSync(fakeCli, '#!/bin/sh\n' + inventory.map(line => "echo '" + line + "'").join('\n') + '\n', { mode: 0o755 });
   fs.mkdirSync(path.join(env.extensionsDir, 'esbenp.prettier-vscode-11.0.0'), { recursive: true });
   fs.mkdirSync(path.join(env.extensionsDir, 'esbenp.prettier-vscode-12.0.0'), { recursive: true });
   fs.writeFileSync(path.join(env.extensionsDir, 'extensions.json'), JSON.stringify([

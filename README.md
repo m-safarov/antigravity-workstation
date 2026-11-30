@@ -7,7 +7,7 @@
 
 Готовый профессиональный профиль **Antigravity IDE** для разработки на **Next.js, Node.js, React, TypeScript и Tailwind CSS** на Windows одной командой: чистые и быстрые настройки редактора, пакетная и параллельная установка расширений, темы и шрифты **Aster Atelier**, командная и одиночная панель **GitHub** (Commit, Push, Pull, смена аккаунта GitHub в 1 клик, PR, ветки, Diff View, защита `main` в команде, AI Tab-подсказка commit с учётом стиля репозитория), панель **npm-скриптов**, правила агента без лишних вопросов и встроенный `Doctor`. Затрагивается **только Antigravity IDE** (ни VS Code, ни Cursor, ни системный `npm -g`; глобальный `~/.gitconfig` меняется только при входе в GitHub). AI-подсказки в коде выключены, обычный IntelliSense и автоимпорт из установленных библиотек работают на максимальной скорости. Перед любыми изменениями создаётся резервная копия.
 
-Версия **3.19.0**. Репозиторий: https://github.com/m-safarov/antigravity-workstation · [Скачать ZIP](https://github.com/m-safarov/antigravity-workstation/archive/refs/heads/main.zip)
+Версия **3.20.0**. Репозиторий: https://github.com/m-safarov/antigravity-workstation · [Скачать ZIP](https://github.com/m-safarov/antigravity-workstation/archive/refs/heads/main.zip)
 
 ### Совместимость версий Antigravity IDE (любая версия)
 
@@ -153,7 +153,14 @@ git config --global user.email "12345+login@users.noreply.github.com"
 | [Windows](docs/prompts/WINDOWS-AI-SETUP.md) ([скачать](https://raw.githubusercontent.com/m-safarov/antigravity-workstation/main/docs/prompts/WINDOWS-AI-SETUP.md)) | Любой ИИ-агент с терминалом ставит профиль теми же командами КОД 1 и КОД 2 |
 | [macOS](docs/prompts/MAC-AI-SETUP.md) ([скачать](https://raw.githubusercontent.com/m-safarov/antigravity-workstation/main/docs/prompts/MAC-AI-SETUP.md)) | Mac: агент переносит тот же профиль скриптом проекта |
 
-## Что нового в 3.19.0
+## Что нового в 3.20.0
+
+- **Высота строки растёт вместе со шрифтом:** `editor.lineHeight: 1.65` (множитель) вместо 25 px. При шрифте 15 всё как раньше, а крупный шрифт из Aster (до 40) больше не налезает на соседние строки.
+- **Aster Atelier 2.0.1:** ваши цвета в блоке `[Aster <тема>]` (`textMateRules`, `comments`, свои semantic-ключи) больше не стираются ползунками яркости и контраста и выигрывают у них.
+- **Git Branch Panel 1.15.0:** зелёное сообщение об успехе исчезает само через 5 секунд (пока курсор над панелью — ждёт, чтобы ничего не сдвинулось под щелчком). Ошибки, предупреждения, ссылка на Pull Request и сообщения о резервной копии или отложенных изменениях остаются.
+- **Тесты без Windows:** весь набор проходит и на Linux (облачные сессии) — Windows-утилиты установщика подставляются только на время тестов. Со старым Node (младше 24) — одно понятное сообщение вместо десятков падений.
+
+### Ранее в 3.19.0
 
 - **Aster Atelier 2.0.0 — 22 настоящие темы IDE:** +5 тёмных (**Darcula, Xcode Dark, Noctis, Andromeda, Bluloco Dark**) и +5 светлых (**Tokyo Night Light, Bluloco Light, Flexoki Light, IntelliJ Light, Xcode Light**), все по одному стандарту (контраст кода ≥ 4.5:1, комментарии ≥ 5:1). Каждая тема теперь видна и в обычном списке тем IDE, поэтому Prisma больше не пишет «Theme 'Visual Studio Dark' does not fully support syntax highlighting»; шрифт, начертание, яркость и контраст работают во всех темах. Старые настройки Aster 1.x переводятся сами. Картинка на странице «Подробности» — на русском, английском и таджикском, без лишнего текста.
 - **Исправлено «Похоже, ваша установка Antigravity IDE повреждена»:** Jelly Cursor удалён (его «Restart Now» перезагружал только окно); КОД 2 убирает его патч из IDE и пересчитывает контрольную сумму. Мягкое свечение курсора осталось.

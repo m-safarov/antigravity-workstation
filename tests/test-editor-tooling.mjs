@@ -304,3 +304,15 @@ test('The profile uses two spaces, clean files, smart Enter, linked tag editing,
   assert.match(nesting['next.config.*'], /next-env\.d\.ts/);
   assert.match(nesting['vite.config.*'], /vitest\.config\.\*/);
 });
+
+test('Line height follows the font size, so a large Aster font size never overlaps lines', () => {
+  const settings = JSON.parse(fs.readFileSync(path.join(repoRoot, 'config/settings.json'), 'utf8'));
+  const lineHeight = settings['editor.lineHeight'];
+  // The IDE reads a value below 8 as a multiple of editor.fontSize and rounds the result.
+  assert.ok(lineHeight > 1 && lineHeight < 8, 'editor.lineHeight is a multiplier, not pixels: ' + lineHeight);
+  assert.equal(Math.round(settings['editor.fontSize'] * lineHeight), 25, 'the profile font size keeps its 25 px lines');
+  // Aster Atelier offers font sizes 8 to 40; every one keeps the same airy spacing.
+  for (const size of [8, 15, 24, 40]) assert.ok(Math.round(size * lineHeight) >= size * 1.6, size + ' px font');
+  const preview = fs.readFileSync(path.join(repoRoot, 'extensions/aster-appearance/panel.css'), 'utf8');
+  assert.match(preview, new RegExp('pre\\.code \\{[^}]*line-height:' + lineHeight + ';'), 'the Aster preview uses the same line height');
+});
