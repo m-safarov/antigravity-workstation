@@ -1,11 +1,15 @@
 # Antigravity Workstation bootstrap for Windows 10 (build 19041+) and Windows 11, x64 or ARM64.
 # Run it from Windows PowerShell (Start menu) with every Antigravity window closed.
-# Mode 1 (-CleanExtensions): full reset - every Antigravity setting, extension, sign-in, chat, rule, skill,
-#   agent, MCP server and hook moves into one backup (rebuildable caches and logs are deleted instead), the IDE
-#   starts once on a new profile, then the profile is installed.
-# Mode 2: install or update; every profile setting is applied again, the user's theme, fonts, other settings and extensions stay.
+# Mode 1 (-CleanExtensions): clean install - every Antigravity setting, extension, sign-in, chat, rule, skill,
+#   agent, MCP server and hook moves into one backup, every IDE cache and log is deleted, the IDE starts once on
+#   a new profile, then the profile is installed from scratch.
+# Mode 2: update - every managed setting, rule and skill is replaced with the new version, catalog extensions are
+#   installed or updated (current ones are skipped), retired setup extensions are removed; the user's theme, fonts,
+#   own settings, own extensions, sign-in and chats stay.
+# Both modes ask nothing: a running Antigravity IDE is closed (the IDE keeps unsaved files), GitHub stays connected
+#   or opens its browser sign-in once, and the downloaded setup files are deleted after a successful run.
 # Both modes turn AI inline suggestions off; ordinary IntelliSense, snippets and auto-import stay on.
-# Exit codes: 0 done, 2 repair task queued, 3 paused (IDE open or IDE terminal), 4 Antigravity IDE missing/uninitialized, other = failure.
+# Exit codes: 0 done, 2 repair task queued, 3 paused (IDE could not be closed or IDE terminal), 4 Antigravity IDE missing/uninitialized, other = failure.
 # Keep this file ASCII-only: Windows PowerShell 5.1 reads BOM-less scripts in the ANSI code page.
 param(
     [string]$Name = '',
@@ -27,17 +31,15 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $utf8 = New-Object Text.UTF8Encoding $false
 # Every audited IDE version (config/native-compatibility.json); the first one is the recommended download.
-$IdeVersions = @('2.9.0', '2.8.0', '2.7.0', '2.6.0')
+$IdeVersions = @('2.9.0', '2.8.0')
 $IdeVersion = $IdeVersions[0]
-$RecognizedUntestedVersions = @('2.5.5', '2.5.2', '2.4.0', '2.3.0', '2.2.0', '2.1.1')
+$RecognizedUntestedVersions = @('2.7.0', '2.6.0', '2.5.5', '2.5.2', '2.4.0', '2.3.0', '2.2.0', '2.1.1')
 $IdeDownload = 'https://dl.google.com/edgedl/release2/j0qc3/antigravity/stable/2.9.0-4671306730438656/windows-{0}/Antigravity%20IDE.exe'
 # Match only Antigravity IDE; standalone Antigravity.exe is a separate app and must not be closed.
 $IdeNames = @('Antigravity IDE', 'antigravity-ide')
-# "Zakryt'? (Y/N)" in Cyrillic, built from code points to keep this file ASCII.
-$CloseQuestion = (-join [char[]](0x0417, 0x0430, 0x043A, 0x0440, 0x044B, 0x0442, 0x044C)) + '? (Y/N)'
 $BrandTitle = 'MANCHO SETTING ANTIGRAVITY'
 $StagingOwner = 'antigravity-workstation-bootstrap'
-$Steps = if ($CleanExtensions) { 6 } else { 5 }
+$Steps = if ($CleanExtensions) { 7 } else { 6 }
 $launchParameters = @{}
 foreach ($key in $PSBoundParameters.Keys) { $launchParameters[$key] = $PSBoundParameters[$key] }
 $code = 1; $stage = 'Start'; $reason = ''; $failCode = 0; $delegated = $false
@@ -45,6 +47,7 @@ $lock = $null; $logs = ''; $source = ''; $commit = ''; $version = ''; $repairFil
 $script:cacheBase = ''
 $script:totalWatch = [Diagnostics.Stopwatch]::StartNew()
 $script:stagingDirs = New-Object Collections.Generic.List[string]
+$script:stepWatch = $null
 
 function Test-ColorAllowed {
     if ([Console]::IsOutputRedirected) { return $false }
@@ -135,6 +138,8 @@ function Format-Duration([double]$Seconds) {
 
 function Write-Step([int]$Number, [string]$Text) {
     # A coloured step line plus the native progress bar, so the running setup is easy to follow.
+    if ($script:stepWatch) { Write-Line ('        ' + (Format-Duration $script:stepWatch.Elapsed.TotalSeconds)) 'DarkGray' }
+    $script:stepWatch = [Diagnostics.Stopwatch]::StartNew()
     $script:stage = $Text
     $percent = [int](($Number - 1) * 100 / $Steps)
     $bar = Format-ProgressBar $percent 20
@@ -539,29 +544,16 @@ function Test-ReadyToRun {
     }
     $running = @(Get-IdeProcesses)
     if (-not $running.Count) { return $true }
-    # Electron keeps background processes without a window; show exactly which ones block the setup.
-    Write-Line '  Antigravity is still running in this Windows session:' 'Yellow'
-    foreach ($process in $running) {
-        $file = if ($process.Path) { $process.Path } else { '(path not available)' }
-        Write-Line ('    {0}  PID {1}  {2}' -f $process.ProcessName, $process.Id, $file) 'Yellow'
+    # Electron keeps background processes without a window; every one of this session is asked to close.
+    Write-Line ('  Closing Antigravity IDE ({0} processes); the IDE keeps unsaved files and reopens them next time.' -f $running.Count) 'Yellow'
+    $closed = Stop-Ide 20
+    if ($closed -eq 'closed') { Write-Ok 'Antigravity IDE closed'; return $true }
+    if ($closed -eq 'stopped') {
+        Write-Line '  Antigravity IDE was stopped; agent permissions are applied the next time it is closed normally.' 'Yellow'
+        return $true
     }
-    if (Test-InteractiveHost) {
-        Write-Line '  Y: close them now (save your work first). N: stop here and close them yourself.' 'Yellow'
-        $answer = ''
-        try { $answer = Read-Host $CloseQuestion } catch { }
-        # Y / Yes / Russian "Da" (or single Russian-layout key U+043D for 'y', never Russian "net").
-        if ($answer -notmatch '^\s*(n|no|\u043D\u0435\u0442)\b' -and $answer -match '^\s*(y|yes|\u0434|\u043D\s*$)') {
-            $closed = Stop-Ide 15
-            if ($closed -eq 'closed') { Write-Ok 'Antigravity closed'; return $true }
-            if ($closed -eq 'stopped') {
-                Write-Line '  Antigravity was stopped; agent permissions are applied the next time it is closed normally.' 'Yellow'
-                return $true
-            }
-            Write-Line '  Antigravity is still running after the stop request.' 'Yellow'
-        }
-    }
-    Write-Box @('PAUSED: Antigravity is still running. Nothing was changed.',
-        'Save your work, close EVERY Antigravity window (check the tray),', 'then paste the SAME command again.') 'Yellow'
+    Write-Box @('PAUSED: Antigravity IDE is still running and could not be closed. Nothing was changed.',
+        'Close EVERY Antigravity window (check the tray), then paste the SAME command again.') 'Yellow'
     return $false
 }
 
@@ -942,77 +934,57 @@ function Save-GitHubAccount([pscustomobject]$Identity, [string]$GitExe = '') {
 }
 
 function Connect-GitHubOnce {
+    # No questions: an account already in Windows Credential Manager (gh) stays connected; without one,
+    # GitHub CLI's official browser sign-in opens once (the one-time code is copied to the clipboard).
+    # Git, the GitHub panel and the GitHub MCP then commit, push and open pull requests as this account.
     $gh = Find-GitHubCli
-    $existing = $null
     if ($gh) {
-        $status = Invoke-Native $gh @('auth', 'status', '-h', 'github.com')
+        $status = Invoke-NativeStdout $gh @('auth', 'status', '-h', 'github.com')
         if ($status.Code -eq 0) {
-            $userRaw = Invoke-NativeStdout $gh @('api', 'user')
-            $existing = Parse-GitHubIdentityJson $userRaw.Text
+            $existing = Parse-GitHubIdentityJson (Invoke-NativeStdout $gh @('api', 'user')).Text
+            if ($existing) {
+                $null = Invoke-Native $gh @('auth', 'setup-git')
+                $saved = Save-GitHubAccount $existing $script:git
+                Write-Ok "GitHub connected: $($saved.login) <$($saved.email)> (Windows Credential Manager)"
+                return $saved
+            }
         }
-    }
-    if ($existing) {
-        Write-Line ''
-        Write-Line "  GitHub account currently in Windows Credential Manager: $($existing.login) <$($existing.email)>" 'Cyan'
-        Write-Line "    [1] Keep $($existing.login) and continue (Enter)" 'Gray'
-        Write-Line '    [2] Switch / connect ANOTHER GitHub account in browser (https://github.com/login/device)' 'Gray'
-        $switchAns = ''
-        try { $switchAns = Read-Host '  Choose [1] Keep or [2] Switch GitHub account (Enter = Keep)' } catch { $switchAns = '1' }
-        if ([string]::IsNullOrWhiteSpace($switchAns) -or $switchAns.Trim() -ne '2') {
-            $null = Invoke-Native $gh @('auth', 'setup-git')
-            $saved = Save-GitHubAccount $existing $script:git
-            Write-Ok "GitHub connected: $($saved.login) <$($saved.email)> (Windows Credential Manager; survives restart)"
-            return $saved
-        }
-        Write-Line '  Opening browser to sign in to your chosen GitHub account (switch account on github.com if needed)...' 'Cyan'
-        Write-Line '  If gh asks "already logged into github.com", type y to open https://github.com/login/device.' 'Gray'
     } else {
-        Write-Line ''
-        Write-Line '  GitHub 1-time official connect (Windows Credential Manager - survives restart & full reset):' 'Cyan'
-        Write-Line '    Auth URL:   https://github.com/login/device' 'Gray'
-        Write-Line '    Configures: Git global author (noreply), Git push credentials, Git Branch Panel & GitHub MCP' 'Gray'
-        $answer = ''
-        try { $answer = Read-Host '  Connect your GitHub account once via browser now? [Y/n]' } catch { return $null }
-        if (-not [string]::IsNullOrWhiteSpace($answer) -and ($answer -match '^\s*(n|no|\u043D\u0435\u0442)\b' -or $answer -notmatch '^\s*(y|yes|\u0434|\u043D\s*$)')) {
-            return $null
-        }
+        Write-Line '  Installing the official GitHub CLI (GitHub.cli) with winget...' 'Cyan'
+        try { Install-Prerequisite 'GitHub.cli'; Update-SessionPath; $gh = Find-GitHubCli }
+        catch { Write-Line "  GitHub CLI could not be installed automatically ($($_.Exception.Message))." 'Yellow' }
     }
     if (-not $gh) {
-        Write-Line '  Installing official GitHub CLI (GitHub.cli) via winget...' 'Cyan'
-        try {
-            Install-Prerequisite 'GitHub.cli'
-            Update-SessionPath
-            $gh = Find-GitHubCli
-        } catch {
-            Write-Line "  Could not install GitHub CLI automatically ($($_.Exception.Message))." 'Yellow'
-        }
-    }
-    if (-not $gh) {
-        Write-Line '  Install GitHub CLI manually (winget install GitHub.cli), then run: gh auth login -h github.com -p https -w' 'Yellow'
+        Write-Line '  GitHub is not connected: install GitHub CLI (winget install GitHub.cli), then run: gh auth login -h github.com -p https -w' 'Yellow'
         return $null
     }
-    Write-Line '  Direct auth page: https://github.com/login/device (code will be copied to clipboard automatically).' 'Cyan'
+    Write-Line ''
+    Write-Line '  GitHub sign-in (once): the browser opens https://github.com/login/device;' 'Cyan'
+    Write-Line '  paste the one-time code shown below (it is already in the clipboard) and press Authorize.' 'Cyan'
+    try { Start-Process 'https://github.com/login/device' } catch { }
     $savedEap = $ErrorActionPreference
+    $savedPrompt = $env:GH_PROMPT_DISABLED
     $ErrorActionPreference = 'Continue'
+    $env:GH_PROMPT_DISABLED = '1'
     try {
         & $gh auth login -h github.com -p https -w --clipboard -s 'repo,workflow,read:user,user:email'
         $loginCode = $LASTEXITCODE
     } finally {
         $ErrorActionPreference = $savedEap
+        if ($null -eq $savedPrompt) { Remove-Item Env:GH_PROMPT_DISABLED -ErrorAction SilentlyContinue } else { $env:GH_PROMPT_DISABLED = $savedPrompt }
     }
     if ($loginCode -ne 0) {
-        Write-Line '  GitHub sign-in was cancelled or incomplete; you can run `gh auth login -h github.com -p https -w` anytime.' 'Yellow'
+        Write-Line '  GitHub sign-in was not completed; Explorer -> GitHub -> "Sign in to GitHub" connects it later.' 'Yellow'
         return $null
     }
     $null = Invoke-Native $gh @('auth', 'setup-git')
-    $userRaw = Invoke-NativeStdout $gh @('api', 'user')
-    $identity = Parse-GitHubIdentityJson $userRaw.Text
+    $identity = Parse-GitHubIdentityJson (Invoke-NativeStdout $gh @('api', 'user')).Text
     if (-not $identity) {
-        Write-Line '  GitHub login succeeded, but profile lookup failed; retry `gh api user` when online.' 'Yellow'
+        Write-Line '  GitHub sign-in succeeded, but the profile could not be read; it is read again next time.' 'Yellow'
         return $null
     }
     $saved = Save-GitHubAccount $identity $script:git
-    Write-Ok "GitHub connected permanently: $($saved.login) <$($saved.email)> (saved in Windows Credential Manager)"
+    Write-Ok "GitHub connected: $($saved.login) <$($saved.email)> (Windows Credential Manager)"
     return $saved
 }
 
@@ -1162,15 +1134,6 @@ function Complete-Failure([string]$Label, [object]$Run, [bool]$Repair) {
     throw "$Label exited with code $($Run.Code).`n$($Run.Failure)`nLog: $($Run.Log)`nFailure report: $report"
 }
 
-function Remove-LegacyCache([string]$Base) {
-    # Releases up to 3.0.39 kept one sealed snapshot per commit under 'sources'.
-    $legacy = Join-Path $Base 'sources'
-    if (-not (Test-Path -LiteralPath $legacy)) { return }
-    $removed = Invoke-Native $script:node @('-e', "require('fs').rmSync(process.argv[1],{recursive:true,force:true,maxRetries:3})", $legacy)
-    if ($removed.Code -eq 0) { Write-Line "  Removed the previous download format: $legacy" }
-    else { Write-Line "  Previous download format kept (remove it later): $legacy" }
-}
-
 function New-RepairText {
     @('Diagnose this Antigravity Workstation setup failure. Keep the selected chat model.',
         'Scope: repair the failed workstation setup; keep unrelated extensions and personal settings. Do not run clean/uninstall to recover a failure.',
@@ -1178,6 +1141,37 @@ function New-RepairText {
         "2. Downloaded source (if any): $script:source. Diagnostics (if any): $script:logs",
         '3. Resolve the cause (network, prerequisites, damaged profile or compatibility) without bypassing TLS, signatures, checksums or backups.',
         '4. Rerun the SAME README command from Windows PowerShell with Antigravity closed. It must end with Doctor 0 failures.') -join "`n"
+}
+
+function Get-FolderSize([string]$Path) {
+    try { return [long](@(Get-ChildItem -LiteralPath $Path -Recurse -Force -File -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum) }
+    catch { return [long]0 }
+}
+
+function Remove-DownloadedSetup([string]$Base) {
+    # After a successful run nothing reads the downloaded copy any more: settings, rules, skills, the MCP runtime and
+    # the pending agent-settings worker live in the profile, extensions and fonts are installed. The whole download
+    # folder (source, logs, cache stamp, lock) goes; an empty WorkstationSetup parent goes too. A failed run keeps it
+    # for the repair task and a quick retry.
+    if (-not $Base -or -not (Test-Path -LiteralPath $Base -PathType Container)) { return '' }
+    $fullBase = [IO.Path]::GetFullPath($Base).TrimEnd('\')
+    if ((Split-Path $fullBase -Leaf) -ne ($RepoSlug -replace '/', '-')) { Write-Line "  Download folder kept (unexpected name): $fullBase" 'Yellow'; return '' }
+    $item = Get-Item -LiteralPath $fullBase -Force
+    if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { Write-Line "  Download folder kept (it is a link): $fullBase" 'Yellow'; return '' }
+    $bytes = Get-FolderSize $fullBase
+    if ($script:lock) { $script:lock.Dispose(); $script:lock = $null }
+    try { Remove-Item -LiteralPath $fullBase -Recurse -Force -ErrorAction Stop }
+    catch {
+        if ($script:node) { $null = Invoke-Native $script:node @('-e', "require('fs').rmSync(process.argv[1],{recursive:true,force:true,maxRetries:5,retryDelay:200})", $fullBase) }
+    }
+    if (Test-Path -LiteralPath $fullBase) { Write-Line "  Some downloaded setup files are in use and were kept: $fullBase" 'Yellow'; return '' }
+    $parent = Split-Path $fullBase -Parent
+    if ($parent -and (Split-Path $parent -Leaf) -eq 'WorkstationSetup' -and -not @(Get-ChildItem -LiteralPath $parent -Force -ErrorAction SilentlyContinue).Count) {
+        Remove-Item -LiteralPath $parent -Force -ErrorAction SilentlyContinue
+    }
+    $size = Format-ByteSize $bytes
+    Write-Ok "Downloaded setup files removed: $fullBase ($size)"
+    return $size
 }
 
 function Initialize-Ide {
@@ -1210,7 +1204,7 @@ function Initialize-Ide {
 function Invoke-Bootstrap {
     $os = [Environment]::OSVersion.Version
     $cpu = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
-    $mode = if ($CleanExtensions) { '1 - Full reset and setup' } else { '2 - Install or update' }
+    $mode = if ($CleanExtensions) { '1 - Clean install (cache cleared)' } else { '2 - Update' }
     Show-Banner $mode "Windows build $($os.Build), $cpu"
 
     Write-Step 1 'Check Windows and Antigravity IDE'
@@ -1237,8 +1231,8 @@ function Invoke-Bootstrap {
         }
     }
     if ($DryRun) {
-        $plan = if ($CleanExtensions) { 'move every Antigravity setting, sign-in and chat into a backup (rebuildable caches are deleted), start the IDE once on a new profile, ' } else { '' }
-        Write-Line "  [DRY-RUN] Would download the newest $SourceBranch, $($plan)install mode $mode with AI suggestions off and run Doctor. No files changed." 'Yellow'
+        $plan = if ($CleanExtensions) { 'move every Antigravity setting, sign-in and chat into a backup (every cache is deleted), start the IDE once on a new profile, ' } else { '' }
+        Write-Line "  [DRY-RUN] Would download the newest $SourceBranch, $($plan)install mode $mode with AI suggestions off, run Doctor and delete the download. No files changed." 'Yellow'
         return 0
     }
     if (-not $script:git) { throw 'Git is still unavailable. Install Git for Windows (https://git-scm.com/downloads/win), restart the terminal and run the same command again.' }
@@ -1275,7 +1269,7 @@ function Invoke-Bootstrap {
     if (-not (Test-Path -LiteralPath $entry -PathType Leaf)) { throw 'Downloaded setup is missing bin\workstation-setup.js; nothing was installed.' }
     $next = 4
     if ($CleanExtensions) {
-        Write-Step 4 'Full reset: move every Antigravity setting, sign-in and chat into a backup'
+        Write-Step 4 'Clean install: back up the old profile and delete every IDE cache'
         $existingProfile = @(
             (Join-Path $env:APPDATA 'Antigravity IDE'),
             (Join-Path $env:USERPROFILE '.antigravity-ide'),
@@ -1283,12 +1277,9 @@ function Invoke-Bootstrap {
         ) | Where-Object { Test-Path -LiteralPath $_ }
         if ($existingProfile.Count) {
             Write-Box @(
-                'NOTICE: Existing Antigravity profile detected - Mode 1 performs a FULL RESET.',
-                '  - All current settings, keybindings, extensions, sign-in, chats, rules, skills,',
-                '    agents, MCP configs and hooks will move into one backup under:',
-                "    $env:USERPROFILE\.gemini\backups\full-reset-<timestamp>",
-                '  - Rebuildable IDE caches and logs will be deleted; project folders are untouched.',
-                '  - After DONE, open Antigravity IDE and sign in to your account again.'
+                'Command 1 = clean install. The current profile (settings, extensions, sign-in, chats, rules,',
+                "skills, MCP, hooks) moves into $env:USERPROFILE\.gemini\backups\full-reset-<time>;",
+                'every IDE cache and log is deleted; project folders are not touched. Sign in again after DONE.'
             ) 'Yellow'
         }
         if (-not (Test-ReadyToRun)) { return 3 }
@@ -1317,57 +1308,31 @@ function Invoke-Bootstrap {
     if ($doctor.Code -ne 0) { return (Complete-Failure 'doctor' $doctor $true) }
     $retired = Invoke-Native $script:node @((Join-Path $script:source 'scripts\queue-repair-chat.cjs'), '--doctor-passed')
     if ($retired.Code -ne 0) { Write-Line "  An older repair task could not be retired: $($retired.Text)" }
-    Remove-LegacyCache $base
-    Clear-LeftoverStaging $base
 
+    Write-Step ($next + 2) 'Connect GitHub and remove the downloaded setup files'
     $connectedGitHub = $null
     $savedRepo = $null
     if ((Test-InteractiveHost) -and -not $ResultFile -and -not $env:CI) {
-        try { $connectedGitHub = Connect-GitHubOnce } catch {
-            Write-Line "  GitHub connect skipped: $($_.Exception.Message)" 'Yellow'
-        }
+        try { $connectedGitHub = Connect-GitHubOnce } catch { Write-Line "  GitHub connect skipped: $($_.Exception.Message)" 'Yellow' }
     }
     if ($RepoUrl) {
         $savedRepo = Save-DefaultRepo $RepoUrl
-        if ($savedRepo) {
-            Write-Ok "Saved GitHub repo for 1-click connect in GitHub Panel: $($savedRepo.slug)"
-        } else {
-            Write-Line "  Skipped invalid -RepoUrl value (expected https://github.com/owner/repo or owner/repo without tokens)." 'Yellow'
-        }
-    } elseif ((Test-InteractiveHost) -and -not $ResultFile -and -not $env:CI) {
-        $reposPageUrl = if ($connectedGitHub -and $connectedGitHub.login) { "https://github.com/$($connectedGitHub.login)?tab=repositories" } else { 'https://github.com/settings/repositories' }
-        Write-Line ''
-        Write-Line '  Optional: save a default GitHub repository for 1-click connect in Explorer -> GitHub' 'Cyan'
-        Write-Line '    [1] Open https://github.com/new (create new repo)' 'Gray'
-        Write-Line "    [2] Open $reposPageUrl (your repos)" 'Gray'
-        for ($promptTry = 0; $promptTry -lt 3; $promptTry++) {
-            $repoAnswer = ''
-            try { $repoAnswer = Read-Host '  Paste GitHub repo URL / owner/repo, type 1 or 2 to open browser (Enter to skip)' } catch { break }
-            if ([string]::IsNullOrWhiteSpace($repoAnswer)) { break }
-            $trimmedAnswer = $repoAnswer.Trim()
-            if ($trimmedAnswer -eq '1') { try { Start-Process 'https://github.com/new' } catch { }; continue }
-            if ($trimmedAnswer -eq '2') { try { Start-Process $reposPageUrl } catch { }; continue }
-            $savedRepo = Save-DefaultRepo $trimmedAnswer
-            if ($savedRepo) {
-                Write-Ok "Saved GitHub repo $($savedRepo.slug) (1-click Connect in GitHub Panel; never overwrites existing remotes)"
-                break
-            } else {
-                Write-Line '  Not a valid GitHub repo URL (expected https://github.com/owner/repo or owner/repo without tokens); skipped.' 'Yellow'
-                break
-            }
-        }
+        if ($savedRepo) { Write-Ok "Saved GitHub repo for 1-click connect in the GitHub panel: $($savedRepo.slug)" }
+        else { Write-Line '  Skipped invalid -RepoUrl value (expected https://github.com/owner/repo or owner/repo without tokens).' 'Yellow' }
     }
+    $freed = Remove-DownloadedSetup $base
 
     $elapsedTotal = Format-Duration $script:totalWatch.Elapsed.TotalSeconds
     $extraNotes = @()
-    if ($connectedGitHub) { $extraNotes += "GitHub connected: $($connectedGitHub.login) <$($connectedGitHub.email)> (Git, Panel & MCP ready)" }
-    if ($savedRepo) { $extraNotes += "Default GitHub repo saved: $($savedRepo.slug) (open Explorer -> GitHub -> 1-click Connect)" }
+    if ($connectedGitHub) { $extraNotes += "GitHub: $($connectedGitHub.login) <$($connectedGitHub.email)> - commits, push and pull requests use this account." }
+    if ($savedRepo) { $extraNotes += "Default GitHub repo: $($savedRepo.slug) (Explorer -> GitHub -> Connect)" }
+    if ($freed) { $extraNotes += "Downloaded setup files removed: $freed. Settings, extensions and fonts stay installed." }
     if ($CleanExtensions) {
-        Write-Box (@("DONE  Full reset and setup complete in $elapsedTotal. Doctor: 0 failures. AI suggestions are off.",
+        Write-Box (@("DONE  Clean install complete in $elapsedTotal. Doctor: 0 failures. AI suggestions are off.",
             'Open Antigravity IDE now and sign in again; the first start applies the editor profile.',
             "Everything that was there before: $script:resetBackup") + $extraNotes) 'Green'
     } else {
-        Write-Box (@("DONE  Setup complete in $elapsedTotal. Doctor: 0 failures. AI suggestions are off.",
+        Write-Box (@("DONE  Update complete in $elapsedTotal. Doctor: 0 failures. AI suggestions are off.",
             'Open Antigravity IDE now; the first start applies the editor profile.') + $extraNotes) 'Green'
     }
     return 0

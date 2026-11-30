@@ -438,18 +438,21 @@ function theme(p) {
     semanticHighlighting: true, semanticTokenColors: semanticRules(roles, fg) };
 }
 
+// Every palette is a real IDE colour theme: `workbench.colorTheme` holds its id,
+// so no extension (Prisma, for one) sees a plain base theme, and settings.json
+// carries no colour blocks.
+const THEME_PREFIX = 'Aster ';
+function contributedThemes() {
+  return palettes.map(([name,type]) => ({id:THEME_PREFIX+name,label:THEME_PREFIX+name,uiTheme:type==='dark'?'vs-dark':'vs',path:'./themes/'+slug(name)+'.json'}));
+}
 function build() {
   const directory = path.join(root,'themes');
   fs.rmSync(directory,{recursive:true,force:true}); fs.mkdirSync(directory);
   for (const p of palettes) fs.writeFileSync(path.join(directory,slug(p[0])+'.json'),JSON.stringify(theme(p),null,1)+'\n');
   const manifest = JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8'));
-  delete manifest.contributes.themes;
-  manifest.categories = ['Other'];
-  const fonts = require(path.join(root,'fonts.json')), ligatured = fonts.filter(font => font.ligatures.length).length;
-  manifest.description = `${palettes.length} editor palettes after the most used themes and ${fonts.length} bundled programming fonts, ${ligatured} of them with coding ligatures. A focused appearance studio for Antigravity.`;
-  manifest.contributes.configuration.properties['asterAppearance.theme'] = {type:'string',default:'',scope:'application',
-    description:'Aster palette applied over the matching Visual Studio theme. Change it in Aster Atelier: Темы и шрифты.'};
+  manifest.contributes.themes = contributedThemes();
+  manifest.categories = ['Themes'];
   fs.writeFileSync(path.join(root,'package.json'),JSON.stringify(manifest,null,2)+'\n');
 }
 if (require.main === module) build();
-module.exports = {build,theme,slug,roleColors,distance,DIAGNOSTIC_ALPHA,ROLES,KEY_ROLES,MIN_DISTANCE,NAME_DISTANCE,ROLE_SCOPES,SEMANTIC_ROLES};
+module.exports = {build,theme,slug,roleColors,distance,contributedThemes,THEME_PREFIX,DIAGNOSTIC_ALPHA,ROLES,KEY_ROLES,MIN_DISTANCE,NAME_DISTANCE,ROLE_SCOPES,SEMANTIC_ROLES};

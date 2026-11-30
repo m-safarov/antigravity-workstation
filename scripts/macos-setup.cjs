@@ -27,7 +27,7 @@ const { fullReset } = require('../lib/full-reset');
 
 const repo = path.resolve(__dirname, '..');
 // Same audited versions as the Windows setup (lib/native-compatibility.js).
-const IDE_VERSIONS = ['2.9.0', '2.8.0', '2.7.0', '2.6.0'];
+const IDE_VERSIONS = ['2.9.0', '2.8.0'];
 // The README modes always manage AI suggestions and the 1-second Auto Save (lib/installer.js).
 const QUIET_MANAGED_KEYS = new Set(['editor.inlineSuggest.enabled', 'files.autoSave', 'files.autoSaveDelay']);
 const WINDOWS_ONLY = ['terminal.integrated.profiles.windows', 'terminal.integrated.defaultProfile.windows'];

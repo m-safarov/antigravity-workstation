@@ -3,7 +3,7 @@
   "displayName": "Workstation Stability",
   "description": "Применяет профиль редактора и проверяет конфликты настроек.",
   "publisher": "workstation",
-  "version": "1.4.7",
+  "version": "1.5.0",
   "engines": {
     "vscode": "^1.107.0"
   },
@@ -21,19 +21,6 @@
     "configuration": {
       "title": "Workstation Stability",
       "properties": {
-        "workstationStability.autoUpdateExcludedExtensions": {
-          "type": "array",
-          "items": { "type": "string" },
-          "default": [],
-          "scope": "application",
-          "description": "Managed gallery extension IDs to leave to the user instead of the Workstation updater. Uninstalled extensions are never reinstalled by the background updater."
-        },
-        "workstationStability.autoUpdateManagedExtensions": {
-          "type": "boolean",
-          "default": true,
-          "scope": "application",
-          "description": "Check managed gallery extensions daily through the verified Workstation updater. This does not enable the IDE's native per-extension auto-update switch or update local Workstation VSIX packages."
-        },
         "workstationStability.ai.enabled": {
           "type": "boolean",
           "default": false,
@@ -82,14 +69,6 @@
       {
         "command": "workstationStability.questions",
         "title": "Workstation: Вопросы задачи (галочки и свой вариант)"
-      },
-      {
-        "command": "workstationStability.status",
-        "title": "Workstation: Check Antigravity Stability"
-      },
-      {
-        "command": "workstationStability.repair",
-        "title": "Workstation: Restore Known Extension Fixes"
       },
       {
         "command": "workstationStability.reconnectMcp",

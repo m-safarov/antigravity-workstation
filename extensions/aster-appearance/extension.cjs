@@ -28,8 +28,7 @@ function nativeThemeOptions(extensions) {
   });
 }
 // Three standard VS Code themes that ship with the IDE sit beside Antigravity's
-// own pair; the plain Visual Studio themes are left out because Aster palettes
-// are drawn over them.
+// own pair; the plain Visual Studio themes are left out (too few code colours).
 const VSCODE_THEMES = [['Dark+', 'Default Dark+', 'dark'], ['Light+', 'Default Light+', 'light'], ['Solarized Dark', 'Solarized Dark', 'dark']];
 function vscodeThemeOptions(extensions, taken = []) {
   const contributed = contributedThemes(extensions);
@@ -63,10 +62,13 @@ function outsideCard(value) {
   const kind = [vscode.ColorThemeKind?.Light ?? 1, vscode.ColorThemeKind?.HighContrastLight ?? 4].includes(vscode.window?.activeColorTheme?.kind) ? 'light' : 'dark';
   return card({ label: value, value, kind, builtin: true });
 }
-// The studio shows the Aster palette while its Visual Studio base is active.
+// The studio names an Aster theme by its palette; an Aster 1.x palette drawn
+// over its Visual Studio base (before the startup migration) counts as well.
 function currentTheme(get = read) {
-  const selected = get('workbench.colorTheme'), aster = themes.find(get('asterAppearance.theme'));
-  return aster && selected === themes.BASE[aster.type] ? aster.name : selected;
+  const selected = get('workbench.colorTheme'), own = themes.fromColorTheme(selected);
+  if (own) return own.name;
+  const aster = themes.find(get('asterAppearance.theme'));
+  return aster && selected === themes.LEGACY_BASE[aster.type] ? aster.name : selected;
 }
 // The IDE's own themes offered here get their low-contrast code colours lifted
 // in a block for that theme only; the user's own rules there come after and win.
@@ -141,21 +143,34 @@ async function syncLook() {
   const readable = readableChanges(settings.get('workbench.colorTheme'), overlay(settings, style));
   return updateGlobal(vscode, { ...migrated, ...style, ...readable }, settings);
 }
-// Starts a restored palette, follows a palette or tuning chosen in another
-// window or in settings.json, or migrates a label from the contributed-theme era
-// or a palette removed in an update (it opens its closest kept palette).
+// Startup: keeps the Aster theme in workbench.colorTheme consistent (recorded
+// palette, tuning block), migrates an Aster 1.x palette drawn over a Visual
+// Studio base theme to its own theme, and maps removed palettes to kept ones.
 async function syncTheme() {
-  const settings = snapshot(vscode), names = new Set(contributedThemes().flatMap(theme => [theme.id, theme.label]));
-  // A profile that never chose a theme only reports the IDE default; the
-  // shared palette then applies there too.
+  const settings = snapshot(vscode);
+  const names = new Set(contributedThemes().flatMap(theme => [theme.id, theme.label]).filter(name => typeof name === 'string' && !name.startsWith(themes.PREFIX)));
   const explicit = key => key === 'workbench.colorTheme' ? settings.global(key) : settings.get(key);
   const theme = themes.pending(explicit, name => names.has(name));
   if (!theme) return 0;
-  // The recorded name is never written back: a newer choice made while this
-  // sync runs must not be replaced by the one that started it.
-  const changes = themes.themeChanges(reader(settings), theme, undefined, true);
+  // Values that already match are not written back: a newer choice made while
+  // this sync runs must not be replaced by the one that started it.
+  const changes = themes.themeChanges(reader(settings), theme);
   if (settings.get('asterAppearance.theme') === theme.name) delete changes['asterAppearance.theme'];
+  if (explicit('workbench.colorTheme') === themes.themeId(theme)) delete changes['workbench.colorTheme'];
   return updateGlobal(vscode, changes, settings);
+}
+// A palette or tuning edited in settings.json (or another window): the recorded
+// palette goes on screen with the current brightness and contrast.
+async function syncPalette() {
+  const settings = snapshot(vscode);
+  const theme = themes.find(settings.get('asterAppearance.theme')) || themes.fromColorTheme(settings.get('workbench.colorTheme'));
+  return theme ? updateGlobal(vscode, themes.themeChanges(reader(settings), theme), settings) : 0;
+}
+// A theme chosen in the IDE's own picker: an Aster theme records its palette
+// and tuning; an IDE theme gets its readable comment colours.
+async function followTheme() {
+  const settings = snapshot(vscode), selected = settings.get('workbench.colorTheme'), own = themes.fromColorTheme(selected);
+  return updateGlobal(vscode, own ? themes.themeChanges(reader(settings), own) : readableChanges(selected, settings), settings);
 }
 // Navigation never applies anything; only a click or Enter writes the theme.
 function pickTheme() {
@@ -176,9 +191,9 @@ function pickTheme() {
 // Settings events are collected for 150 ms and handled once. Every handler is
 // idempotent, so the events of the extension's own writes change nothing more.
 const WATCHED = {
+  theme: ['workbench.colorTheme'],
   palette: ['asterAppearance.theme', 'asterAppearance.brightness', 'asterAppearance.contrast'],
   look: ['asterAppearance.fontStyle'],
-  readable: ['workbench.colorTheme'],
   uiStyle: ['asterAppearance.uiFont', 'editor.fontFamily'],
   studio: SHARED,
 };
@@ -186,9 +201,9 @@ function watchSettings(studio) {
   const due = new Set();
   let timer;
   async function handle(jobs) {
-    if (jobs.includes('palette')) await syncTheme();
+    if (jobs.includes('theme')) await followTheme();
+    else if (jobs.includes('palette')) await syncPalette();
     if (jobs.includes('look')) await syncLook();
-    if (jobs.includes('readable')) { const settings = snapshot(vscode); await updateGlobal(vscode, readableChanges(settings.get('workbench.colorTheme'), settings), settings); }
     if (jobs.includes('uiStyle')) writeUiStyle();
     if (jobs.includes('studio')) await studio.update();
   }

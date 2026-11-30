@@ -16,22 +16,6 @@
     "trackLatest": true
   },
   {
-    "id": "christian-kohler.npm-intellisense",
-    "name": "npm Intellisense",
-    "description": "Visual Studio Code plugin that autocompletes npm modules in import statements",
-    "category": "Other",
-    "source": "gallery",
-    "trackLatest": true
-  },
-  {
-    "id": "christian-kohler.path-intellisense",
-    "name": "Path Intellisense",
-    "description": "Visual Studio Code plugin that autocompletes filenames",
-    "category": "Other",
-    "source": "gallery",
-    "trackLatest": true
-  },
-  {
     "id": "dbaeumer.vscode-eslint",
     "name": "ESLint",
     "description": "Shows the project's ESLint problems while typing; it uses the project's own ESLint and config and does not format code.",
@@ -72,14 +56,6 @@
     "trackLatest": true
   },
   {
-    "id": "iranon.jelly-cursor",
-    "name": "Jelly Cursor",
-    "version": "0.0.8",
-    "description": "Jelly-like animated cursor with glow, ripple, spark, trail and spring. Upstream MIT package repacked only to declare the Antigravity engine (1.107).",
-    "category": "Other",
-    "source": "local-vsix"
-  },
-  {
     "id": "kisstkondoros.vscode-gutter-preview",
     "name": "Image preview",
     "description": "Shows image preview in the gutter and on hover",
@@ -102,14 +78,6 @@
     "category": "Other",
     "source": "gallery",
     "trackLatest": true
-  },
-  {
-    "id": "oxc.oxc-vscode",
-    "name": "Oxc",
-    "trackLatest": true,
-    "description": "Oxlint and Oxfmt editor integration",
-    "category": "Formatters",
-    "source": "gallery"
   },
   {
     "id": "pkief.material-icon-theme",
@@ -160,14 +128,6 @@
     "trackLatest": true
   },
   {
-    "id": "wix.vscode-import-cost",
-    "name": "Import Cost",
-    "description": "Display import/require package size in the editor",
-    "category": "Other",
-    "source": "gallery",
-    "trackLatest": true
-  },
-  {
     "id": "yoavbls.pretty-ts-errors",
     "name": "Pretty TypeScript Errors",
     "description": "Shows TypeScript errors in a readable, formatted hover with highlighted types.",
@@ -179,7 +139,7 @@
     "id": "workstation.calm-typescript",
     "name": "Calm TypeScript",
     "version": "3.5.2",
-    "description": "Calm diagnostic presentation with visible but soft squiggles (errors ~70%, warnings ~55%), visible unused hints and Error Lens, a soft typing pulse and a short line highlight after Ctrl+S; validation stays enabled and Auto Save is left to the IDE.",
+    "description": "Calm, readable errors and warnings (soft squiggles, visible Error Lens) with a short highlight after Ctrl+S.",
     "category": "Programming Languages",
     "source": "local-vsix"
   },
@@ -187,23 +147,23 @@
     "id": "workstation.git-branch-panel",
     "name": "Git Branch Panel",
     "version": "1.13.0",
-    "description": "GitHub panel: unified single repo+author card with inline SVG icons, Switch GitHub Account button (OAuth + local git author + gh push sync), zero-duplicate terminal adoption, view-header refresh button with busy lock, ConPTY/UCRT64-hardened commit/merge/fetch/stop handling, native Diff View (modified/renamed/deleted + fresh HEAD), smarter diff+AI Tab commit suggestions, Team main/upstream push guard, safe Auto-Stash Pull, Pull Requests, safe branch deletion, and fast npm scripts runner with live local server URL detection.",
+    "description": "GitHub panel in Explorer: commit, push, pull, branches, pull requests and npm scripts under your GitHub account.",
     "category": "Other",
     "source": "local-vsix"
   },
   {
     "id": "workstation.stability-helper",
     "name": "Workstation Stability",
-    "version": "1.4.7",
-    "description": "Applies and verifies managed settings in the active IDE profile (preserving all 10 Aster Atelier font surfaces without false-positive conflict warnings), restores audited extension fixes with crash-proof stale/corrupt lock recovery, optimizes idle cursor/workbench CPU to 0%, and provides optional local AI API key SecretStorage, private user .env support, built-in shared Cloudflare Edge-Cached AI commit proxy URL, and connection-test commands.",
+    "version": "1.5.0",
+    "description": "Applies and checks the managed settings in the IDE profile and keeps the interface addon after IDE updates.",
     "category": "Other",
     "source": "local-vsix"
   },
   {
     "id": "workstation.aster-appearance",
     "name": "Aster Atelier",
-    "version": "1.10.2",
-    "description": "Twelve curated palettes (7 dark including One Dark Obsidian & One Dark Carbon; 5 soft low-glare light including Latte Mist & Latte Cream) with distinct syntax colours separating user functions, library calls, variables, properties and types, live fontStyle watching, non-blocking bundled font setup, ten bundled programming fonts with ligatures, seven font styles, crash-safe all-profiles lock recovery, and verified HTTPS guide images.",
+    "version": "2.0.0",
+    "description": "22 eye-friendly themes (12 dark, 10 light) and 10 coding fonts with ligatures in one studio.",
     "category": "Other",
     "source": "local-vsix"
   }

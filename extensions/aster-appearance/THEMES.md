@@ -6,7 +6,7 @@ not copy theme files: it takes the published colour values of the original
 parameter, comment, operator, regex) and generates every theme file from them
 with `scripts/build-aster.cjs`.
 
-All twelve themes colour the same 22 code roles through one shared scope map
+All twenty-two themes colour the same 22 code roles through one shared scope map
 (TextMate scopes and semantic tokens), so no theme falls back to the IDE's own
 colours: keyword, storage (`const`, `function`), function declaration, function
 call, method, variable declaration, variable, parameter, property, type, JSX tag
@@ -33,12 +33,14 @@ and library/built-in calls always stay visibly distinct.
   the palette's error, warning, info and muted colours at the opacity of the
   managed profile (70, 55, 45 and 35 %); Error Lens draws no backgrounds.
 
-Every two palettes of a kind differ by at least 0.10 in OKLab on average. Aster
-1.10.0 ships twelve curated palettes (7 dark, 5 soft light), adding **One Dark
-Obsidian** and **One Dark Carbon** (dark studio palettes inspired by One Dark Pro)
-plus **Latte Mist** and **Latte Cream** (low-glare soft light palettes inspired by
-Catppuccin Latte), while replacing lower-contrast older palettes (Nord → One Dark
-Carbon, Ayu Mirage → One Dark Obsidian, Light Owl → Latte Mist). Earlier saved
+Every two palettes of a kind differ by at least 0.10 in OKLab on average. Since
+Aster 2.0.0 every palette is a real IDE colour theme named **Aster <palette>**
+(also listed in the IDE's own theme picker), so `workbench.colorTheme` names it
+directly and settings.json keeps no colour blocks (brightness and contrast, when
+changed, add one block for that theme only). Aster 2.0.0 adds five dark
+(**Darcula**, **Xcode Dark**, **Noctis**, **Andromeda**, **Bluloco Dark**) and five
+light palettes (**Tokyo Night Light**, **Bluloco Light**, **Flexoki Light**,
+**IntelliJ Light**, **Xcode Light**): 12 dark and 10 light in total. Earlier saved
 choices open their mapped replacement automatically.
 
 | Aster palette | Follows / Style | Licence of the original |
@@ -55,6 +57,16 @@ choices open their mapped replacement automatically.
 | Latte Cream | Original Aster warm soft light palette (Catppuccin Latte style) | MIT |
 | One Light | Atom One Light | MIT |
 | GitHub Light | GitHub VS Code Theme (Primer) | MIT |
+| Darcula | JetBrains Darcula (VS Code port by rokoroku) | MIT (port) |
+| Xcode Dark | Xcode "Default (Dark)" colour scheme (Apple) | colour values only |
+| Noctis | Noctis (liviuschera) | MIT |
+| Andromeda | Andromeda (EliverLara) | MIT |
+| Bluloco Dark | Bluloco Dark (uloco) | LGPL-3.0 (colour values only) |
+| Tokyo Night Light | Tokyo Night Light (enkia) | MIT |
+| Bluloco Light | Bluloco Light (uloco) | LGPL-3.0 (colour values only) |
+| Flexoki Light | Flexoki (Steph Ango) | MIT |
+| IntelliJ Light | JetBrains IntelliJ Light colour scheme | colour values only |
+| Xcode Light | Xcode "Default (Light)" colour scheme (Apple) | colour values only |
 
 The names identify the colour scheme a palette follows. They are not the
 original extensions and are not endorsed by their authors.

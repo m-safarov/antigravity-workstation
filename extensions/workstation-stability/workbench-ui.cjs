@@ -6,11 +6,12 @@ const crypto = require('node:crypto');
 // The workstation's own addon for the IDE window. workbench.html loads
 // workstation-ui.js, which hides the two boxed lines the IDE draws across the
 // editor ("Ctrl+L for Agent" on every empty line and "Explain and Fix Problem"
-// on a line with an error; both shortcuts keep working) and applies
-// workstation-ui.css live: Aster Atelier writes that file, and a change shows
-// within a second, with no reload. The IDE's own code has no setting for either.
-// Setup adds the addon while the IDE is closed, so it works from the first
-// start; Workstation Stability puts it back after an IDE update.
+// on a line with an error; both shortcuts keep working), gives the caret a soft
+// glow (it replaces Jelly Cursor, whose own patch needed a restart prompt), and
+// applies workstation-ui.css live: Aster Atelier writes that file, and a change
+// shows within a second, with no reload. The IDE's own code has no setting for
+// these. Setup adds the addon while the IDE is closed, so it works from the
+// first start; Workstation Stability puts it back after an IDE update.
 const START = '<!-- workstation-ui:start -->';
 const END = '<!-- workstation-ui:end -->';
 const SCRIPT = 'workstation-ui.js';
@@ -21,6 +22,11 @@ const BLOCK = START + '<script src="./' + SCRIPT + '"></script>' + END;
 // Cursor's script; it is removed there so the window runs it once.
 const LEGACY_START = '/* workstation-ui:start */';
 const LEGACY_END = '/* workstation-ui:end */';
+// Jelly Cursor (retired in setup 3.19) left these blocks and files beside workbench.html.
+const JELLY_BLOCKS = [['<!-- jelly-cursor:start -->', '<!-- jelly-cursor:end -->'], ['<!-- new-neovide-cursor:start -->', '<!-- new-neovide-cursor:end -->']];
+const JELLY_FILES = ['jelly-cursor.js', 'new-neovide-cursor.js'];
+const JELLY_BACKUP = '.jelly-cursor-backup';
+const GLOW = '.monaco-editor .cursors-layer .cursor { box-shadow: 0 0 7px 0 color-mix(in srgb, var(--vscode-editorCursor-foreground) 40%, transparent); border-radius: 1px; }';
 const REFRESH_MS = 1000;
 
 function script() {
@@ -28,7 +34,7 @@ function script() {
     "\tif (document.getElementById('workstation-ui-fixed')) return;",
     "\tconst fixed = document.createElement('style');",
     "\tfixed.id = 'workstation-ui-fixed';",
-    '\tfixed.textContent = \'.monaco-editor [widgetid="antigravity.inlayHint"], .monaco-editor [widgetid="antigravity.markerHoverInlayHint"] { display: none !important; }\';',
+    '\tfixed.textContent = \'.monaco-editor [widgetid="antigravity.inlayHint"], .monaco-editor [widgetid="antigravity.markerHoverInlayHint"] { display: none !important; } ' + GLOW + '\';',
     '\tdocument.head.appendChild(fixed);',
     "\tconst live = document.createElement('style');",
     "\tlive.id = 'workstation-ui-live';",
@@ -102,6 +108,13 @@ function withBlock(text) {
   if (close < 0) throw new Error('workbench.html has no closing </html> tag; the interface addon was not added');
   return text.slice(0, close) + BLOCK + '\n' + text.slice(close);
 }
+function withoutJelly(text) {
+  for (const [start, end] of JELLY_BLOCKS) {
+    const from = text.indexOf(start), to = from < 0 ? -1 : text.indexOf(end, from);
+    if (from >= 0 && to > from) text = text.slice(0, from) + text.slice(to + end.length).replace(/^\r?\n/, '');
+  }
+  return text;
+}
 function withoutLegacy(text) {
   const start = text.indexOf(LEGACY_START);
   if (start < 0) return text;
@@ -117,25 +130,29 @@ function ensure(html) {
     return { skipped: 'workbench.html was not found' };
   }
   const folder = path.dirname(html);
-  const files = { html, script: path.join(folder, SCRIPT), style: path.join(folder, STYLE), jelly: path.join(folder, 'jelly-cursor.js') };
+  const files = { html, script: path.join(folder, SCRIPT), style: path.join(folder, STYLE) };
   const target = product(html);
-  const before = { html: read(html), script: read(files.script), style: read(files.style), jelly: read(files.jelly),
-    product: target ? read(target.file) : null };
+  const before = { html: read(html), script: read(files.script), style: read(files.style), product: target ? read(target.file) : null };
   const plan = {
     script: script(),
     // Aster Atelier owns the style once it exists; it is created empty only.
     style: before.style === null ? STYLE_HEADER : before.style,
-    jelly: before.jelly === null ? null : withoutLegacy(before.jelly),
-    html: withBlock(before.html),
+    html: withBlock(withoutJelly(before.html)),
   };
   const changed = [];
   try {
-    for (const name of ['script', 'style', 'jelly', 'html']) {
-      if (plan[name] === null || plan[name] === before[name]) continue;
+    for (const name of ['script', 'style', 'html']) {
+      if (plan[name] === before[name]) continue;
       writeAtomic(files[name], plan[name]);
       changed.push(name);
     }
     const checksum = syncChecksum(html);
+    // With its blocks gone from workbench.html, Jelly Cursor's scripts and backup are unused.
+    for (const name of [...JELLY_FILES, path.basename(html) + JELLY_BACKUP]) {
+      const file = path.join(folder, name);
+      if (!fs.existsSync(file)) continue;
+      try { fs.rmSync(file, { force: true }); if (!changed.includes('jelly-files')) changed.push('jelly-files'); } catch {}
+    }
     return { installed: true, changed, checksum };
   } catch (error) {
     for (const name of changed.reverse()) {
@@ -152,14 +169,35 @@ function status(html) {
   if (text === null) return { found: false, installed: false, checksum: 'unknown' };
   const folder = path.dirname(html);
   const installed = text.includes(START) && fs.existsSync(path.join(folder, SCRIPT));
+  const jelly = JELLY_BLOCKS.some(([start]) => text.includes(start));
   let checksum = 'unknown';
   try {
     const target = product(html), json = target && read(target.file);
     const recorded = json ? JSON.parse(json).checksums?.[target.key] : undefined;
     checksum = typeof recorded !== 'string' ? 'unrecorded' : recorded === digest(fs.readFileSync(html)) ? 'match' : 'mismatch';
   } catch {}
-  return { found: true, installed, checksum };
+  return { found: true, installed, checksum, jelly };
 }
 
-module.exports = { START, END, SCRIPT, STYLE, STYLE_HEADER, BLOCK, LEGACY_START, LEGACY_END, REFRESH_MS,
-  script, workbenchHtml, syncChecksum, withBlock, withoutLegacy, ensure, status };
+// After an IDE update replaced workbench.html, Workstation Stability adds the
+// addon again a minute after start (after the IDE's own integrity check); it
+// loads after the next full restart, and nothing asks for a reload.
+function ensureInIde(vscode, output) {
+  const html = workbenchHtml(vscode.env?.appRoot);
+  if (!html) return { skipped: 'workbench.html was not found in the IDE folder' };
+  try {
+    const result = ensure(html);
+    if (result.changed?.includes('html')) output.appendLine('Workstation interface addon: installed; it loads after the next full IDE restart');
+    return result;
+  } catch (error) {
+    output.appendLine('Workstation interface addon could not be installed: ' + error.message);
+    return { error: error.message };
+  }
+}
+function scheduleInIde(vscode, context, output, delay = 60000) {
+  const timer = setTimeout(() => ensureInIde(vscode, output), delay);
+  context.subscriptions.push({ dispose: () => clearTimeout(timer) });
+}
+
+module.exports = { START, END, SCRIPT, STYLE, STYLE_HEADER, BLOCK, LEGACY_START, LEGACY_END, REFRESH_MS, JELLY_BLOCKS, GLOW,
+  script, workbenchHtml, syncChecksum, withBlock, withoutJelly, withoutLegacy, ensure, status, ensureInIde, scheduleInIde };
