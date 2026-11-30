@@ -47,10 +47,12 @@ test('Installation persists library IntelliSense, manual formatting and autosave
         assert.equal(settings[language + '.suggest.includeCompletionsForImportStatements'], true);
         assert.equal(Object.hasOwn(settings, language + '.suggest.importStatements'), false);
     }
-    assert.equal(settings['typescript.preferences.includePackageJsonAutoImports'], 'auto');
+    // "on" offers imports from every installed package; "auto" stopped after ten dependency entry points.
+    assert.equal(settings['typescript.preferences.includePackageJsonAutoImports'], 'on');
+    for (const language of ['javascript', 'typescript']) assert.equal(settings[language + '.suggest.paths'], true, 'the IDE completes relative paths, @/ aliases and package names');
     assert.equal(Object.hasOwn(settings['files.watcherExclude'], '**/node_modules/**'), false, 'files.watcherExclude must keep native TypeScript --canUseWatchEvents enabled');
-    assert.equal(settings['oxc.lint.run'], 'onSave');
-    assert.equal(settings['typescript.tsserver.maxTsServerMemory'], 1024, 'The actual 4 GiB profile keeps room for the OS and editor');
+    assert.equal(Object.keys(settings).some(key => key.startsWith('oxc.')), false, 'Oxc is retired');
+    assert.equal(settings['typescript.tsserver.maxTsServerMemory'], 3072, 'The 4 GiB fixture keeps the IDE default ceiling that package auto-imports need');
     assert.equal(settings['editor.suggest.showInlineDetails'], true);
     assert.equal(settings['editor.inlineSuggest.enabled'], false);
     assert.equal(settings['editor.tabSize'], settings['prettier.tabWidth']);
@@ -266,7 +268,8 @@ test('The profile uses two spaces, clean files, smart Enter, linked tag editing,
   assert.equal(catalog.some(item => item.id === 'formulahendry.auto-rename-tag'), false);
   assert.equal(catalog.some(item => item.id === 'anteprimorac.html-end-tag-labels'), false);
   assert.equal(Object.keys(settings).some(key => key.startsWith('htmlEndTagLabels.')), false);
-  for (const id of ['wix.vscode-import-cost', 'vincaslt.highlight-matching-tag', 'christian-kohler.npm-intellisense', 'Prisma.prisma', 'redhat.vscode-yaml']) assert.ok(catalog.some(item => item.id === id), id);
+  for (const id of ['vincaslt.highlight-matching-tag', 'Prisma.prisma', 'redhat.vscode-yaml']) assert.ok(catalog.some(item => item.id === id), id);
+  for (const id of ['wix.vscode-import-cost', 'christian-kohler.npm-intellisense', 'christian-kohler.path-intellisense']) assert.ok(!catalog.some(item => item.id === id), id + ' is retired');
   assert.deepEqual(settings['tailwindCSS.classFunctions'], ['clsx', 'cn', 'cva', 'twMerge']);
   assert.equal(settings['highlight-matching-tag.enabled'], true);
   assert.equal(settings['editor.guides.indentation'], false, 'Indent guides stay off');

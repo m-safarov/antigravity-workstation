@@ -38,6 +38,5 @@ test('Source configuration has no invalid JSON or duplicate keys; neutral defaul
     ['config/settings.json', '$["errorLens.excludeBySource"]', 'array'],
     ['config/settings.json', '$["errorLens.excludeByMessage"]', 'array'],
     ['config/mcp/active.template.json', '$["mcpServers"]["chrome-devtools-mcp"]["env"]', 'object'],
-    ['extensions/workstation-stability/package.json', '$["contributes"]["configuration"]["properties"]["workstationStability.autoUpdateExcludedExtensions"]["default"]', 'array'],
   ]) assert.ok(report.empty.some(item => item.file === file && item.path === key && item.type === type), key);
 });

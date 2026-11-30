@@ -67,7 +67,7 @@ test('Editor applies the whole managed profile, selects formatter/icons and keep
   assert.deepEqual(result.failed, []);
   assert.equal(f.values['editor.defaultFormatter'], 'esbenp.prettier-vscode');
   assert.equal(f.values['workbench.iconTheme'], 'material-icon-theme');
-  assert.equal(f.values['workbench.colorTheme'], 'Visual Studio Dark');
+  assert.equal(f.values['workbench.colorTheme'], 'Aster One Dark Pro');
   assert.equal(f.values['workbench.colorCustomizations']['[One Dark Pro]'], undefined);
   assert.equal(f.values['editor.tokenColorCustomizations']['[One Dark Pro]'], undefined);
   assert.equal(f.values['editor.fontWeight'], '400');
@@ -110,7 +110,7 @@ test('An applied request restores managed values found at defaults once and keep
   assert.match(result.skipped, /restored \d+ managed values found at defaults/);
   assert.equal(f.values['editor.tabSize'], 2);
   assert.equal(f.values['files.autoSave'], 'afterDelay');
-  assert.equal(f.values['workbench.colorTheme'], 'Visual Studio Dark');
+  assert.equal(f.values['workbench.colorTheme'], 'Aster One Dark Pro');
   assert.equal(f.values['editor.minimap.enabled'], true, 'An explicit value set after the request stays');
   assert.ok(result.overrides.includes('editor.minimap.enabled'), 'and is reported as different from the profile');
   assert.deepEqual(f.values['[typescript]'], { 'editor.rulers': [80] }, 'An explicit language block stays');
@@ -136,7 +136,7 @@ test('A new setup request preserves a manual theme while explicit Apply can rest
   assert.equal(f.values['workbench.colorTheme'], 'One Dark Pro Flat');
   assert.equal(f.values['asterAppearance.theme'], 'Nord Light', 'the chosen Aster palette survives a new setup request');
   await applyEditorProfile(f.vscode, f.context, { file: f.file, force: true });
-  assert.equal(f.values['workbench.colorTheme'], 'Visual Studio Dark');
+  assert.equal(f.values['workbench.colorTheme'], 'Aster One Dark Pro');
   assert.equal(f.values['asterAppearance.theme'], 'One Dark Pro');
 });
 
@@ -369,7 +369,7 @@ test('Force-defaults command explains theme replacement and Cancel preserves per
   assert.deepEqual(await commands.get('workstationStability.applySettings')(), { cancelled: true });
   assert.equal(JSON.stringify(f.values), before);
   choice = 'Restore defaults'; await commands.get('workstationStability.applySettings')();
-  assert.equal(f.values['workbench.colorTheme'], 'Visual Studio Dark');
+  assert.equal(f.values['workbench.colorTheme'], 'Aster One Dark Pro');
   assert.equal(f.values['editor.tokenColorCustomizations']['[Light+]'].comments, '#234567');
   assert.ok(f.values['editor.tokenColorCustomizations'].textMateRules.some(rule => JSON.stringify(rule) === JSON.stringify(personal)));
 });
@@ -380,12 +380,12 @@ test('An unregistered optional setting is reported unavailable instead of being 
   f.vscode.workspace.getConfiguration = (...args) => {
     const configuration = get(...args);
     const inspect = configuration.inspect;
-    configuration.inspect = key => key.startsWith('jellyCursor.') ? { globalValue: true } : inspect(key);
+    configuration.inspect = key => key.startsWith('tailwindCSS.') ? { globalValue: true } : inspect(key);
     return configuration;
   };
   const result = await applyEditorProfile(f.vscode, f.context, { file: f.file });
-  assert.ok(result.unavailable.includes('jellyCursor.rippleEnabled'));
-  assert.ok(!f.updates.some(key => key.startsWith('jellyCursor.')));
+  assert.ok(result.unavailable.includes('tailwindCSS.emmetCompletions'));
+  assert.ok(!f.updates.some(key => key.startsWith('tailwindCSS.')));
   assert.equal(result.settingsChecked, Object.keys(f.plan.settings).length - result.unavailable.length);
   assert.deepEqual(result.failed, []);
 });
@@ -437,7 +437,8 @@ test('Published stability VSIX reproduces source bytes, its MIT license and shor
     }
     offset = start + size;
   }
-  assert.equal(names.length, 17);
+  assert.equal(names.length, 14);
+  for (const retired of ['maintenance.cjs', 'gallery-updates.cjs', 'jelly-patch.cjs']) assert.ok(!names.includes('extension/' + retired), retired + ' is no longer shipped');
   assert.ok(names.includes('extension/ai-assistant.cjs'), 'the optional local AI SecretStorage helper ships with the stability helper');
   assert.ok(names.includes('extension/inline-diff-guard.cjs'), 'the inlineDiff undo guard ships with the stability helper');
   assert.ok(names.includes('extension/workbench-ui.cjs'), 'the interface addon ships with the helper that restores it');
@@ -446,15 +447,10 @@ test('Published stability VSIX reproduces source bytes, its MIT license and shor
   assert.equal(result.bytes.readUInt32LE(offset), 0x02014b50);
 });
 
-for (const [name, file, count] of [
-  ['Global helper concurrency, lifecycle and manual recovery', 'stability-helper.cjs', 12],
-  ['Maintenance backups, unknown versions, traversal and update races', 'stability-maintenance.cjs', 19],
-]) {
-  test(name, () => {
-    const result = execFileSync(process.execPath, [path.join(root, 'tests/fixtures', file)], { encoding: 'utf8', timeout: 20000 });
-    assert.equal(JSON.parse(result).passed, count);
-  });
-}
+test('Global helper activation registers only live commands and MCP recovery keeps dirty tabs', () => {
+  const result = execFileSync(process.execPath, [path.join(root, 'tests/fixtures/stability-helper.cjs')], { encoding: 'utf8', timeout: 20000 });
+  assert.equal(JSON.parse(result).passed, 6);
+});
 
 test('The skill inventory contains only the active workstation skills', () => {
   const inventory = require('../config/skill-inventory.json');
@@ -483,86 +479,6 @@ test('Helper upgrade backup keeps subdirectory files and never aborts the upgrad
   assert.ok(fs.existsSync(path.join(backup, 'extensions-index.json')), 'the extension index lands in the backup');
 });
 
-test('Stability re-applies the Jelly Cursor DOM patch with Jelly Cursor\'s own command when the IDE dropped it', async t => {
-  const { ensureJellyPatch } = require('../extensions/workstation-stability/jelly-patch.cjs');
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'jelly-patch-'));
-  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
-  const html = path.join(directory, 'workbench.html');
-  fs.writeFileSync(html, '<html></html>');
-  const executed = [], lines = [];
-  let installed = true;
-  const vscode = {
-    extensions: { getExtension: id => installed && id === 'iranon.jelly-cursor' ? { activate: async () => {} } : undefined },
-    workspace: { getConfiguration: () => ({ get: () => html }) },
-    commands: { async executeCommand(command) {
-      executed.push(command);
-      fs.writeFileSync(html, '<html><!-- jelly-cursor:start --><script src="./jelly-cursor.js"></script><!-- jelly-cursor:end --></html>');
-      fs.writeFileSync(path.join(directory, 'jelly-cursor.js'), '//');
-    } },
-  };
-  const output = { appendLine: line => lines.push(line) };
-  assert.deepEqual(await ensureJellyPatch(vscode, output), { patched: true, integrity: false, blink: true });
-  assert.deepEqual(executed, ['jellyCursor.installDomPatch']);
-  assert.deepEqual(await ensureJellyPatch(vscode, output), { patched: true, unchanged: true, integrity: false, blink: false }, 'an existing patch is not rewritten');
-  assert.equal(executed.length, 1);
-  installed = false;
-  assert.match((await ensureJellyPatch(vscode, output)).skipped, /not installed/);
-});
-
-test('Changed Jelly Cursor settings reinstall the patch once; unchanged settings leave it alone', async t => {
-  const { ensureJellyPatch } = require('../extensions/workstation-stability/jelly-patch.cjs');
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'jelly-settings-'));
-  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
-  const html = path.join(directory, 'workbench.html'), script = path.join(directory, 'jelly-cursor.js');
-  fs.writeFileSync(html, '<html><!-- jelly-cursor:start --><script src="./jelly-cursor.js"></script><!-- jelly-cursor:end --></html>');
-  fs.writeFileSync(script, '// old'); fs.utimesSync(script, 1, 1);
-  const settings = { workbenchHtmlPath: html, glowSize: 12, reminders: false }, stored = new Map(), executed = [];
-  const vscode = {
-    extensions: { getExtension: () => ({ activate: async () => {}, packageJSON: { contributes: { configuration: { properties:
-      { 'jellyCursor.glowSize': {}, 'jellyCursor.reminders': {}, 'jellyCursor.workbenchHtmlPath': {} } } } } }) },
-    workspace: { getConfiguration: () => ({ get: key => settings[key] }) },
-    commands: { async executeCommand(command) { executed.push(command); fs.writeFileSync(script, '// baked ' + settings.glowSize); } },
-  };
-  const state = { get: key => stored.get(key), update: async (key, value) => stored.set(key, value) }, output = { appendLine() {} };
-  assert.deepEqual(await ensureJellyPatch(vscode, output, state), { patched: true, integrity: false, blink: true }, 'a patch with unknown settings is rebuilt');
-  assert.ok(fs.readFileSync(script, 'utf8').startsWith('// baked 12\n/* workstation-blink:start */'));
-  assert.equal((await ensureJellyPatch(vscode, output, state)).unchanged, true);
-  settings.reminders = true;
-  assert.equal((await ensureJellyPatch(vscode, output, state)).unchanged, true, 'runtime-only settings need no reinstall');
-  settings.glowSize = 20;
-  assert.deepEqual(await ensureJellyPatch(vscode, output, state), { patched: true, integrity: false, blink: true });
-  assert.equal(executed.length, 2);
-});
-
-test('The drawn Jelly caret follows the native blink of the focused editor and never fades below its minimum', t => {
-  const { ensureBlink } = require('../extensions/workstation-stability/jelly-patch.cjs');
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'jelly-blink-'));
-  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
-  const script = path.join(directory, 'jelly-cursor.js');
-  fs.writeFileSync(script, '// jelly');
-  assert.equal(ensureBlink(script, 0.12), true);
-  assert.equal(ensureBlink(script, 0.12), false, 'the addon is appended only once');
-  assert.equal(ensureBlink(script, 0.2), true, 'a new minimum replaces the old addon');
-  const text = fs.readFileSync(script, 'utf8');
-  assert.equal(text.split('workstation-blink:start').length, 2);
-  assert.ok(text.startsWith('// jelly\n'));
-  const run = (layerOpacity, focused = true) => {
-    const overlay = { style: {} }, layer = {}, frames = [], styles = [];
-    const document = { querySelector: selector => selector === '.jelly-cursor-layer' ? overlay : focused ? layer : null,
-      createElement: () => ({}), head: { appendChild: element => styles.push(element.textContent) } };
-    vm.runInNewContext(text, { document, getComputedStyle: () => ({ opacity: layerOpacity }), requestAnimationFrame: callback => frames.push(callback),
-      fetch: async () => ({ ok: true, text: async () => '' }), setInterval: () => 0 });
-    assert.match(styles.join(''), /\.cursors-layer\.cursor-smooth[^{]*\{ animation-iteration-count: infinite !important; \}/, 'the resting blink does not stop after ten seconds');
-    frames.shift()();
-    assert.equal(frames.length, 1, 'the mirror keeps running every frame');
-    return overlay.style.opacity;
-  };
-  assert.equal(run('1'), '1');
-  assert.equal(run('0.5'), '0.5', 'mid-fade follows the native blink');
-  assert.equal(run('0'), '0.2', 'the caret never fades below the configured minimum');
-  assert.equal(run('0', false), '1', 'without a focused editor the caret stays fully visible');
-});
-
 // A disposable IDE folder: resources/app with product.json and the workbench.
 function fakeIde(t, html = '<!DOCTYPE html>\n<html>\n<body></body>\n<script src="./workbench.js" type="module"></script>\n</html>\n') {
   const app = fs.mkdtempSync(path.join(os.tmpdir(), 'workbench-ui-'));
@@ -577,36 +493,45 @@ function fakeIde(t, html = '<!DOCTYPE html>\n<html>\n<body></body>\n<script src=
   return { app, html: file, product, digest, folder: path.dirname(file) };
 }
 
-test('The interface addon goes into workbench.html once, keeps Jelly Cursor and records the new checksum', t => {
+test('The interface addon goes into workbench.html once, removes the retired Jelly Cursor patch and records the new checksum', t => {
   const ui = require('../extensions/workstation-stability/workbench-ui.cjs');
-  const ide = fakeIde(t, '<!DOCTYPE html>\n<html>\n<body></body>\n<!-- jelly-cursor:start --><script src="./jelly-cursor.js"></script><!-- jelly-cursor:end -->\n</html>\n');
+  const ide = fakeIde(t, '<!DOCTYPE html>\n<html>\n<body></body>\n<script src="./workbench.js" type="module"></script>\n<!-- jelly-cursor:start --><script src="./jelly-cursor.js"></script><!-- jelly-cursor:end -->\n</html>\n');
   assert.equal(ui.workbenchHtml(ide.app), ide.html, 'the workbench is found from the IDE appRoot');
-  assert.deepEqual(ui.status(ide.html), { found: true, installed: false, checksum: 'match' });
-  // Stability 1.3.26 appended the same addon to Jelly's script; that copy goes, the blink stays.
-  const jelly = path.join(ide.folder, 'jelly-cursor.js');
-  fs.writeFileSync(jelly, '// jelly\n/* workstation-blink:start */\n// blink\n/* workstation-blink:end */\n/* workstation-ui:start */\n// old addon\n/* workstation-ui:end */\n');
+  assert.deepEqual(ui.status(ide.html), { found: true, installed: false, checksum: 'match', jelly: true });
+  // Jelly Cursor (retired in setup 3.19) left its script and backup beside the workbench.
+  for (const name of ['jelly-cursor.js', 'new-neovide-cursor.js', 'workbench.html.jelly-cursor-backup']) fs.writeFileSync(path.join(ide.folder, name), '// jelly');
   const first = ui.ensure(ide.html);
-  assert.deepEqual(first, { installed: true, changed: ['script', 'style', 'jelly', 'html'], checksum: true });
+  assert.deepEqual(first, { installed: true, changed: ['script', 'style', 'html', 'jelly-files'], checksum: true });
   const html = fs.readFileSync(ide.html, 'utf8');
   assert.equal(html.split(ui.START).length, 2);
-  assert.ok(html.includes('<!-- jelly-cursor:start --><script src="./jelly-cursor.js"></script><!-- jelly-cursor:end -->'), 'Jelly Cursor keeps its block');
+  assert.ok(!html.includes('jelly-cursor'), 'the Jelly Cursor block is gone, so the IDE stops calling the installation corrupt');
   assert.ok(html.indexOf(ui.BLOCK) < html.lastIndexOf('</html>') && html.indexOf(ui.BLOCK) > html.indexOf('workbench.js'), 'the addon loads after the IDE scripts, inside <html>');
-  assert.equal(fs.readFileSync(jelly, 'utf8'), '// jelly\n/* workstation-blink:start */\n// blink\n/* workstation-blink:end */\n', 'only the old interface copy left Jelly\'s script');
+  for (const name of ['jelly-cursor.js', 'new-neovide-cursor.js', 'workbench.html.jelly-cursor-backup']) assert.equal(fs.existsSync(path.join(ide.folder, name)), false, name + ' is removed');
   assert.equal(fs.readFileSync(path.join(ide.folder, ui.STYLE), 'utf8'), ui.STYLE_HEADER);
   assert.equal(fs.readFileSync(path.join(ide.folder, ui.SCRIPT), 'utf8'), ui.script());
+  assert.ok(ui.script().includes(ui.GLOW), 'the soft caret glow replaces Jelly Cursor');
   const product = JSON.parse(fs.readFileSync(ide.product, 'utf8'));
   assert.equal(product.checksums['vs/code/electron-browser/workbench/workbench.html'], ide.digest(fs.readFileSync(ide.html)), 'the IDE will not report a corrupt installation');
   assert.equal(product.checksums['vs/workbench/workbench.desktop.main.js'], 'KEEP');
-  assert.deepEqual(ui.status(ide.html), { found: true, installed: true, checksum: 'match' });
+  assert.deepEqual(ui.status(ide.html), { found: true, installed: true, checksum: 'match', jelly: false });
   // Aster Atelier owns the style once written; a repeat changes nothing.
   fs.writeFileSync(path.join(ide.folder, ui.STYLE), '.monaco-workbench { font-family: A !important; }');
   assert.deepEqual(ui.ensure(ide.html), { installed: true, changed: [], checksum: false });
   assert.equal(fs.readFileSync(path.join(ide.folder, ui.STYLE), 'utf8'), '.monaco-workbench { font-family: A !important; }');
-  // Jelly Cursor reinstalling its own block keeps ours, and the checksum follows it.
-  fs.writeFileSync(ide.html, fs.readFileSync(ide.html, 'utf8').replace('./jelly-cursor.js"></script>', './jelly-cursor.js?v=2"></script>'));
+  // A changed workbench that carries the workstation block is managed: the checksum follows it.
+  fs.writeFileSync(ide.html, fs.readFileSync(ide.html, 'utf8').replace('<body></body>', '<body> </body>'));
   assert.deepEqual(ui.status(ide.html).checksum, 'mismatch');
-  assert.equal(ui.syncChecksum(ide.html), true, 'a workbench with the workstation block is managed even without a Jelly backup');
-  assert.deepEqual(ui.status(ide.html), { found: true, installed: true, checksum: 'match' });
+  assert.equal(ui.syncChecksum(ide.html), true);
+  assert.deepEqual(ui.status(ide.html), { found: true, installed: true, checksum: 'match', jelly: false });
+});
+
+test('A workbench without the workstation block keeps its recorded checksum', t => {
+  const ui = require('../extensions/workstation-stability/workbench-ui.cjs');
+  const ide = fakeIde(t);
+  const original = fs.readFileSync(ide.product, 'utf8');
+  fs.writeFileSync(ide.html, '<html>changed by someone else</html>');
+  assert.equal(ui.syncChecksum(ide.html), false);
+  assert.equal(fs.readFileSync(ide.product, 'utf8'), original);
 });
 
 test('A failure after the workbench was written restores every file the interface addon touched', t => {
@@ -648,46 +573,23 @@ test('The interface addon hides both boxed hint lines and applies workstation-ui
   assert.equal(ticks.length, 1);
 });
 
-test('The Jelly Cursor patch waits until the IDE integrity check has read the original workbench.html', async t => {
-  const { scheduleJellyPatch } = require('../extensions/workstation-stability/jelly-patch.cjs');
+test('The interface addon is restored only after the IDE integrity check has read the original workbench.html', async t => {
+  const ui = require('../extensions/workstation-stability/workbench-ui.cjs');
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const looked = [], subscriptions = [], lines = [];
+  const subscriptions = [], lines = [];
   const ide = fakeIde(t);
-  const vscode = { env: { appRoot: ide.app }, extensions: { getExtension: id => { looked.push(id); } } };
-  scheduleJellyPatch(vscode, { subscriptions }, { appendLine: line => lines.push(line) });
+  const vscode = { env: { appRoot: ide.app } };
+  ui.scheduleInIde(vscode, { subscriptions }, { appendLine: line => lines.push(line) });
   t.mock.timers.tick(59999);
-  assert.deepEqual(looked, [], 'nothing is patched while the startup integrity check can still run');
-  assert.equal(fs.readFileSync(ide.html, 'utf8').includes('workstation-ui:start'), false, 'the interface addon waits as well');
+  assert.equal(fs.readFileSync(ide.html, 'utf8').includes('workstation-ui:start'), false, 'nothing is written while the startup integrity check can still run');
   t.mock.timers.tick(1);
-  assert.deepEqual(looked, ['iranon.jelly-cursor']);
-  assert.equal(fs.readFileSync(ide.html, 'utf8').includes('workstation-ui:start'), true, 'an IDE update that dropped the addon gets it back without Jelly Cursor');
+  assert.equal(fs.readFileSync(ide.html, 'utf8').includes('workstation-ui:start'), true, 'an IDE update that dropped the addon gets it back');
   assert.match(lines.join('\n'), /interface addon: installed/);
-  scheduleJellyPatch(vscode, { subscriptions }, { appendLine() {} });
+  fs.writeFileSync(ide.html, '<!DOCTYPE html>\n<html>\n</html>\n');
+  ui.scheduleInIde(vscode, { subscriptions }, { appendLine() {} });
   subscriptions.at(-1).dispose();
   t.mock.timers.tick(60000);
-  assert.equal(looked.length, 1, 'closing the window cancels a pending patch');
+  assert.equal(fs.readFileSync(ide.html, 'utf8').includes('workstation-ui:start'), false, 'closing the window cancels a pending restore');
+  assert.match(ui.ensureInIde({ env: {} }, { appendLine() {} }).skipped, /not found/);
 });
 
-test('Only the patched workbench.html checksum is refreshed, and only for a file Jelly Cursor manages', t => {
-  const { syncIntegrity } = require('../extensions/workstation-stability/jelly-patch.cjs');
-  const app = fs.mkdtempSync(path.join(os.tmpdir(), 'jelly-integrity-'));
-  t.after(() => fs.rmSync(app, { recursive: true, force: true }));
-  const html = path.join(app, 'out/vs/code/electron-browser/workbench/workbench.html');
-  fs.mkdirSync(path.dirname(html), { recursive: true });
-  const digest = text => require('node:crypto').createHash('sha256').update(text).digest('base64').replace(/=+$/, '');
-  fs.writeFileSync(html, '<html>original</html>');
-  const product = path.join(app, 'product.json');
-  const original = '{\n\t"nameShort": "Antigravity IDE",\n\t"checksums": {\n\t\t"vs/workbench/workbench.desktop.main.js": "KEEP",\n\t\t"vs/code/electron-browser/workbench/workbench.html": "'
-    + digest('<html>original</html>') + '"\n\t}\n}\n';
-  fs.writeFileSync(product, original);
-  fs.writeFileSync(html, '<html>original<!-- jelly-cursor:start --></html>');
-  assert.equal(syncIntegrity(html), false, 'no Jelly backup: the checksum is not touched');
-  assert.equal(fs.readFileSync(product, 'utf8'), original);
-  fs.writeFileSync(html + '.jelly-cursor-backup', '<html>original</html>');
-  assert.equal(syncIntegrity(html), true);
-  const updated = fs.readFileSync(product, 'utf8');
-  assert.equal(JSON.parse(updated).checksums['vs/code/electron-browser/workbench/workbench.html'], digest(fs.readFileSync(html)));
-  assert.equal(JSON.parse(updated).checksums['vs/workbench/workbench.desktop.main.js'], 'KEEP');
-  assert.equal(updated.replace(digest(fs.readFileSync(html)), digest('<html>original</html>')), original, 'only one value changes; formatting is kept');
-  assert.equal(syncIntegrity(html), false, 'already current');
-});

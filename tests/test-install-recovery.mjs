@@ -49,11 +49,12 @@ test('Default gallery installation excludes removed extensions and installs ever
     log(line) { logs.push(line); },
   });
   assert.deepEqual(result, { failures: [] });
-  assert.equal(calls.length, 21);
+  assert.equal(calls.length, 17);
   for (const id of ['meta.pyrefly', 'ms-python.python', 'ms-python.debugpy', 'ms-python.vscode-python-envs', 'shopify.ruby-lsp',
     'github.vscode-github-actions', 'golang.go', 'vscjava.vscode-gradle',
     'akintomiwa-fisayo.icon-classes', 'fogio.jetbrains-product-icon-theme',
-    'ms-azuretools.vscode-containers', 'llvm-vs-code-extensions.vscode-clangd', 'ms-azuretools.vscode-docker', 'mikestead.dotenv', 'anteprimorac.html-end-tag-labels']) {
+    'ms-azuretools.vscode-containers', 'llvm-vs-code-extensions.vscode-clangd', 'ms-azuretools.vscode-docker', 'mikestead.dotenv', 'anteprimorac.html-end-tag-labels',
+    'iranon.jelly-cursor', 'oxc.oxc-vscode', 'christian-kohler.path-intellisense', 'christian-kohler.npm-intellisense', 'wix.vscode-import-cost']) {
     assert.ok(!calls.some(call => call.id === id), id + ' must not be requested');
   }
   assert.deepEqual(calls, catalog.filter(ext => ext.source === 'gallery')

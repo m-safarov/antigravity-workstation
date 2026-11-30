@@ -9,7 +9,6 @@ const checks = [];
 const processes = [];
 const executed = [];
 let warningCount = 0;
-const known = { mode: 'repair', changed: false, reviewRequired: false, targets: [{ id: 'christian-kohler.path-intellisense', status: 'protected' }] };
 const notices = {};
 function load(tabs = []) {
   const registered = new Map();
@@ -52,9 +51,8 @@ function load(tabs = []) {
       if (name === './repair-chat.cjs') return require(path.join(extensionPath, 'repair-chat.cjs'));
       if (name === './questions.cjs') return require(path.join(extensionPath, 'questions.cjs'));
       if (name === './ai-assistant.cjs') return require(path.join(extensionPath, 'ai-assistant.cjs'));
-      if (name === './gallery-updates.cjs') return { watchGalleryUpdates() {} };
       if (name === './inline-diff-guard.cjs') return { watchInlineDiffUndo() {} };
-      if (name === './jelly-patch.cjs') return { scheduleJellyPatch() {} };
+      if (name === './workbench-ui.cjs') return { scheduleInIde() {} };
       if (name === 'node:child_process') return { execFile(executable, args, options, callback) {
         const child = { executable, args, options, callback, killed: false, kill() { this.killed = true; } };
         processes.push(child);
@@ -67,27 +65,15 @@ function load(tabs = []) {
   return { context, registered, dispose() { for (const item of context.subscriptions) item.dispose(); } };
 }
 function pass(name) { checks.push({ name, result: 'PASS' }); }
-async function finish(child, result) {
-  child.callback(null, JSON.stringify(result));
-  await new Promise(resolve => setImmediate(resolve));
-}
 (async () => {
   const first = load();
-  const second = load();
-  assert.equal(first.registered.size, 9); pass('Nine global commands registered (including AI key/test/generate)');
-  const repair = first.registered.get('workstationStability.repair')();
-  assert.equal(processes.length, 1);
-  assert.ok(fs.existsSync(path.join(storage, 'maintenance.lock'))); pass('Repair holds an exclusive global lock');
-  const competing = await second.registered.get('workstationStability.repair')();
-  assert.equal(competing.skipped, 'another_window_is_checking');
-  assert.equal(processes.length, 1); pass('Second editor window cannot start concurrent repair');
-  await finish(processes[0], known);
-  await repair;
-  assert.equal(fs.existsSync(path.join(storage, 'maintenance.lock')), false); pass('Completion releases the owned global lock');
-  assert.ok(processes[0].args.includes('--repair'));
-  assert.equal(processes[0].options.timeout, 6000);
-  assert.equal(processes[0].options.windowsHide, true); pass('Repair subprocess is bounded and hidden');
-  assert.deepEqual(executed, []); pass('Maintenance does not automatically reload the editor');
+  assert.deepEqual([...first.registered.keys()].sort(), ['workstationStability.applySettings', 'workstationStability.configureAiApiKey', 'workstationStability.generateText',
+    'workstationStability.questions', 'workstationStability.reconnectMcp', 'workstationStability.retrySetupRepair', 'workstationStability.testAiConnection']);
+  const declared = require(path.join(extensionPath, 'package.json')).contributes.commands.map(item => item.command);
+  for (const command of declared.filter(name => name !== 'workstationStability.inspectConflicts')) assert.ok(first.registered.has(command), command + ' is declared and registered');
+  pass('Only live commands are registered: no extension repair or status scan');
+  assert.equal(processes.length, 0); pass('Activation starts no background process without a pending setup request');
+  assert.equal(fs.existsSync(path.join(storage, 'maintenance.lock')), false); pass('No global maintenance lock is created');
   await first.registered.get('workstationStability.reconnectMcp')();
   assert.deepEqual(executed, ['antigravity.killLanguageServerAndReloadWindow']); pass('Manual MCP command forwards the verified native recovery command');
   const recovery = load([{label:'Manage MCPs',isDirty:false},{label:'Manage MCPs',isDirty:true},{label:'App.tsx',isDirty:false}]);
@@ -99,18 +85,7 @@ async function finish(child, result) {
   pass('Recovery closes the clean MCP status view before native reload');
   assert.equal(executed[0].closeLabels.length,1);
   pass('Recovery preserves dirty tabs and unrelated project tabs');
-  recovery.dispose();
-  const unknown = { mode: 'status', changed: false, reviewRequired: true, targets: [{ id: 'christian-kohler.path-intellisense', status: 'needs_review', version: '9.0.0' }] };
-  let pending = first.registered.get('workstationStability.status')();
-  await finish(processes[1], unknown); await pending;
-  pending = first.registered.get('workstationStability.status')();
-  await finish(processes[2], unknown); await pending;
-  assert.equal(warningCount, 1); pass('The same unknown vendor release is reported once');
-  assert.equal(processes[1].args.includes('--repair'), false); pass('Status command does not enable repair');
-  const active = first.registered.get('workstationStability.repair')();
-  first.dispose(); second.dispose();
-  assert.equal(processes[3].killed, true);
-  assert.equal(fs.existsSync(path.join(storage, 'maintenance.lock')), false); pass('Disposal stops only the owned subprocess and releases its lock');
-  await finish(processes[3], known); await active;
+  recovery.dispose(); first.dispose();
+  assert.equal(warningCount, 0);
   console.log(JSON.stringify({ passed: checks.length, checks }));
 })().catch(error => { console.error(error); process.exitCode = 1; });

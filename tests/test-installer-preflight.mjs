@@ -17,9 +17,9 @@ const official = officialFile ? fs.readFileSync(officialFile) : null;
 const officialVersion = officialFile ? (function() {
   try {
     const product = JSON.parse(fs.readFileSync(path.resolve(path.dirname(officialFile), '../product.json'), 'utf8'));
-    return product.ideVersion || '2.6.0';
-  } catch { return '2.6.0'; }
-})() : '2.6.0';
+    return product.ideVersion || '2.9.0';
+  } catch { return '2.9.0'; }
+})() : '2.9.0';
 
 function fixture(t, options = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'workstation preflight '));
@@ -33,7 +33,7 @@ function fixture(t, options = {}) {
   env.argvJson = path.join(env.userProfile, '.antigravity-ide', 'argv.json');
   const app = path.join(env.ideRoot, 'resources', 'app');
   fs.mkdirSync(path.join(app, 'out'), { recursive: true });
-  fs.writeFileSync(path.join(app, 'product.json'), JSON.stringify({ ideVersion: options.version || (options.main === official ? officialVersion : '2.6.0'), nameShort: 'Antigravity IDE' }));
+  fs.writeFileSync(path.join(app, 'product.json'), JSON.stringify({ ideVersion: options.version || (options.main === official ? officialVersion : '2.9.0'), nameShort: 'Antigravity IDE' }));
   fs.writeFileSync(path.join(app, 'out/main.js'), options.main || '// deliberately unaudited bundle: rejection fixture only');
   fs.mkdirSync(env.userSettingsDir, { recursive: true });
   fs.writeFileSync(env.settingsJson, '{"editor.fontFamily":"PERSONAL-PREINSTALL","editor.inlineSuggest.enabled":true}\n');
@@ -113,7 +113,7 @@ function rejectBeforeFirstWrite(f, expected) {
 }
 
 test('The production installer rejects an unknown version before lock, backup or settings writes', t => {
-  rejectBeforeFirstWrite(fixture(t, { version: '9.9.9' }), /Native setup preflight:.*Antigravity 9\.9\.9 is not supported; install Antigravity IDE 2\.9\.0 or 2\.8\.0 or 2\.7\.0 or 2\.6\.0.*no setup changes made/);
+  rejectBeforeFirstWrite(fixture(t, { version: '9.9.9' }), /Native setup preflight:.*Antigravity 9\.9\.9 is not supported; install Antigravity IDE 2\.9\.0 or 2\.8\.0.*no setup changes made/);
 });
 
 test('With allowPortableFallback, an unknown schema-changed IDE installs the portable profile safely while a tampered known build still rejects before any write', t => {
@@ -137,7 +137,7 @@ test('With allowPortableFallback, an unknown schema-changed IDE installs the por
   assert.ok(lines.some(line => /Installing full portable profile.*safely skipping direct state\.vscdb writes/.test(line)));
 
   // A tampered known catalog version (BUNDLE_HASH_MISMATCH) MUST STILL reject even with allowPortableFallback.
-  const tampered = fixture(t, { version: '2.6.0' });
+  const tampered = fixture(t, { version: '2.9.0' });
   asProductionWindows(tampered.env, runInstaller => {
     assert.throws(
       () => runInstaller({ repoRoot, skipExtensions: true, skipFont: true, skipAgentBrowser: true, autoApprove: true, allowPortableFallback: true, log() {} }),

@@ -16,7 +16,6 @@ const font = require('../lib/font.js');
 const fullReset = require('../lib/full-reset.js');
 const { getEnvironmentPaths } = require('../lib/paths.js');
 const { runDoctor } = require('../lib/doctor.js');
-const jellyPatch = require('../extensions/workstation-stability/jelly-patch.cjs');
 const workbenchUi = require('../extensions/workstation-stability/workbench-ui.cjs');
 
 const panelRoot = path.join(repoRoot, 'extensions', 'git-branch-panel');
@@ -48,10 +47,10 @@ function makeRepo(t, branch = 'main') {
   return { base, remote, repo };
 }
 
-test('Batch Marketplace metadata queries 21 extensions in 1 HTTP POST and handles 60+ platform/engine cases', async () => {
+test('Batch Marketplace metadata queries 17 extensions in 1 HTTP POST and handles 60+ platform/engine cases', async () => {
   const catalog = JSON.parse(fs.readFileSync(path.join(repoRoot, 'config/extensions.json'), 'utf8'));
   const galleryIds = catalog.filter(e => e.source === 'gallery').map(e => e.id);
-  assert.equal(galleryIds.length, 21);
+  assert.equal(galleryIds.length, 17);
 
   let postCount = 0;
   const fetchMock = async (url, opts) => {
@@ -648,53 +647,7 @@ test('GitHub Panel 1.10.0: Diff View, repo-style AI context + LRU cache + forceR
   });
 });
 
-test('Stability 1.4.4 idle CPU optimizations: jelly-patch pauses on blur & throttles getComputedStyle; workbench-ui skips unfocused & backs off safely', async t => {
-  // 1. jelly-patch blur pause + wake on keydown + 30fps style throttle
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'v316-jelly-'));
-  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
-  const scriptFile = path.join(tmp, 'jelly-cursor.js');
-  fs.writeFileSync(scriptFile, '// base\n');
-  jellyPatch.ensureBlink(scriptFile, 0.2);
-  const full = fs.readFileSync(scriptFile, 'utf8');
-  const addon = full.slice(full.indexOf('/* workstation-blink:start */'));
-
-  let styleReads = 0;
-  let nextFrame = null;
-  let focused = true;
-  const docListeners = new Map();
-  const winListeners = new Map();
-  const overlay = { isConnected: true, style: { opacity: '' } };
-  const layer = { isConnected: true };
-  const ctx = vm.createContext({
-    document: {
-      head: { appendChild() {} },
-      createElement: () => ({ textContent: '' }),
-      querySelector: sel => sel === '.jelly-cursor-layer' ? overlay : layer,
-      addEventListener: (k, fn) => docListeners.set(k, fn),
-      get visibilityState() { return 'visible'; },
-      hasFocus: () => focused,
-    },
-    window: { addEventListener: (k, fn) => winListeners.set(k, fn) },
-    getComputedStyle: () => { styleReads++; return { opacity: '1' }; },
-    requestAnimationFrame: fn => { nextFrame = fn; return 1; },
-  });
-  vm.runInContext(addon, ctx);
-
-  // 40 frames -> ~20 getComputedStyle reads (throttled ~50%)
-  for (let i = 0; i < 40; i++) { const fn = nextFrame; nextFrame = null; fn(); }
-  assert.ok(styleReads <= 22, `expected throttled style reads <=22, got ${styleReads}`);
-
-  // Blur stops RAF loop completely (0% idle CPU)
-  focused = false;
-  winListeners.get('blur')();
-  const fn = nextFrame; nextFrame = null; fn();
-  assert.equal(nextFrame, null, 'RAF pauses when window loses focus');
-
-  // Focus/keydown wakes it back up
-  focused = true;
-  docListeners.get('keydown')();
-  assert.ok(nextFrame, 'keydown wakes RAF loop');
-
+test('Stability idle CPU: workbench-ui skips unfocused windows and backs off safely', async t => {
   // 2. workbench-ui backs off to every 6s after 2 unchanged ticks (beats 8s live-font test SLA, >80% reduction)
   let intervalFn = null;
   let fetches = 0;
@@ -1102,25 +1055,24 @@ test('v3.17.0 upgrades: Git Panel toolbar syncFromGitHub, fast fallback, smart b
   const finalState = messages.filter(m => m.type === 'state').at(-1)?.state;
   assert.ok(finalState.branches.some(b => b.name === 'feat/remote-added'), 'syncFromGitHub must discover branches created on GitHub');
 
-  // 6. Aster Atelier 1.10.0: 12 themes, 2 new dark + 2 new soft light, distinct library vs user function, HTTPS README images
+  // 6. Aster Atelier 2.0.0: 22 themes (5 new dark + 5 new light in 2.0), distinct library vs user function, HTTPS README images
   const asterThemes = require('../extensions/aster-appearance/themes.cjs');
-  assert.equal(asterThemes.THEMES.length, 12);
-  for (const name of ['One Dark Obsidian', 'One Dark Carbon', 'Latte Mist', 'Latte Cream']) {
+  assert.equal(asterThemes.THEMES.length, 22);
+  for (const name of ['One Dark Obsidian', 'One Dark Carbon', 'Latte Mist', 'Latte Cream', 'Darcula', 'Xcode Dark', 'Noctis', 'Andromeda', 'Bluloco Dark',
+    'Tokyo Night Light', 'Bluloco Light', 'Flexoki Light', 'IntelliJ Light', 'Xcode Light']) {
     const found = asterThemes.find(name);
     assert.ok(found && found.name === name, 'new theme exists: ' + name);
     assert.notEqual(found.roles.functionCall, found.roles.library, `${name}: user function and library must differ`);
     assert.notEqual(found.roles.functionCall, found.roles.variable, `${name}: user function and variable must differ`);
   }
   const asterReadme = fs.readFileSync(path.join(repoRoot, 'extensions/aster-appearance/README.md'), 'utf8');
-  assert.equal([...asterReadme.matchAll(/!\[[^\]]*\]\(https:\/\/raw\.githubusercontent\.com\/m-safarov\/antigravity-workstation\/main\/extensions\/aster-appearance\//g)].length, 4);
+  assert.equal([...asterReadme.matchAll(/!\[[^\]]*\]\(https:\/\/raw\.githubusercontent\.com\/m-safarov\/antigravity-workstation\/main\/extensions\/aster-appearance\//g)].length, 3);
 });
 
 test('Long-term IDE reliability fixes: stale/corrupt lock recovery, capped globalState, unfocused poll pause, child cleanup, and safe Calm TypeScript reset', async t => {
   const { RepositoryIdentities } = require(path.join(panelRoot, 'src/identity.js'));
   const { ensureAllProfiles } = require('../extensions/aster-appearance/profiles.cjs');
-  const galleryUpdates = require('../extensions/workstation-stability/gallery-updates.cjs');
   const calm = require('../extensions/calm-typescript/extension.cjs');
-  const stabilityExtSrc = fs.readFileSync(path.join(repoRoot, 'extensions/workstation-stability/extension.js'), 'utf8');
 
   // 1. GitHub Panel pauses 20s background refresh while IDE window is unfocused
   const { repo } = makeRepo(t);
@@ -1176,115 +1128,6 @@ test('Long-term IDE reliability fixes: stale/corrupt lock recovery, capped globa
   }, { extensionPath: extPath, extensionUri: { scheme: 'file', path: extPath } });
   assert.equal(asterRes.status, 'application-scoped', 'dead-PID stale lock must auto-recover instead of returning busy forever');
   assert.equal(fs.existsSync(lockPath), false, 'lock is cleaned up after recovery');
-
-  // 4. Workstation Stability maintenance.lock auto-recovers corrupt/expired lock after crash & caps reviewNotices at 32
-  const stabStorage = fs.mkdtempSync(path.join(os.tmpdir(), 'stab-stale-lock-'));
-  t.after(() => fs.rmSync(stabStorage, { recursive: true, force: true }));
-  const stabLock = path.join(stabStorage, 'maintenance.lock');
-  // Seed a 10-minute-old corrupt lock (simulates power loss mid-write)
-  fs.writeFileSync(stabLock, '{truncated');
-  const tenMinAgo = new Date(Date.now() - 10 * 60 * 1000);
-  fs.utimesSync(stabLock, tenMinAgo, tenMinAgo);
-  const spawned = [];
-  const stateMap = new Map();
-  const registered = new Map();
-  const stabMod = { exports: {} };
-  const stabExtDir = path.join(repoRoot, 'extensions/workstation-stability');
-  vm.runInNewContext(stabilityExtSrc, {
-    module: stabMod,
-    process,
-    setTimeout: () => 0,
-    clearTimeout: () => {},
-    require(name) {
-      if (name === 'vscode') {
-        return {
-          window: {
-            tabGroups: { all: [] },
-            createOutputChannel: () => ({ appendLine() {}, show() {}, dispose() {} }),
-            showWarningMessage: async () => undefined,
-            showInformationMessage: async () => undefined,
-          },
-          extensions: { getExtension: () => ({ extensionPath: stabExtDir }), onDidChange: () => ({ dispose() {} }) },
-          commands: { registerCommand: (k, fn) => { registered.set(k, fn); return { dispose() {} }; }, executeCommand: async () => {} },
-        };
-      }
-      if (name === 'node:os') return { ...os, homedir: () => stabStorage };
-      if (name === './profile.cjs') return { watchEditorProfile() {} };
-      if (name === './repair-chat.cjs') return { watchRepairChat() {}, retryRepair: () => ({}) };
-      if (name === './questions.cjs') return { registerQuestions() {} };
-      if (name === './ai-assistant.cjs') return { registerAiCommands() {} };
-      if (name === './gallery-updates.cjs') return { watchGalleryUpdates() {} };
-      if (name === './inline-diff-guard.cjs') return { watchInlineDiffUndo() {} };
-      if (name === './jelly-patch.cjs') return { scheduleJellyPatch() {} };
-      if (name === 'node:child_process') {
-        return {
-          execFile(_exe, _args, _opts, cb) {
-            const c = { kill() {} };
-            spawned.push({ c, cb });
-            return c;
-          },
-        };
-      }
-      return require(name);
-    },
-  });
-  const stabCtx = {
-    extensionPath: stabExtDir,
-    globalStorageUri: { fsPath: stabStorage },
-    subscriptions: [],
-    globalState: { get: (k, d) => stateMap.has(k) ? stateMap.get(k) : d, update: async (k, v) => { stateMap.set(k, v); } },
-  };
-  stabMod.exports.activate(stabCtx);
-  t.after(() => stabCtx.subscriptions.forEach(s => s.dispose?.()));
-  const repPromise = registered.get('workstationStability.repair')();
-  assert.equal(spawned.length, 1, 'corrupt old maintenance.lock must auto-heal and spawn maintenance CLI');
-  spawned[0].cb(null, JSON.stringify({ mode: 'repair', changed: false, reviewRequired: false, targets: [] }));
-  const repRes = await repPromise;
-  assert.equal(repRes.error, undefined);
-
-  // Also verify expired lock with live recycled PID auto-heals
-  fs.writeFileSync(stabLock, JSON.stringify({ pid: process.pid, token: 'old', createdAt: Date.now() - 10 * 60 * 1000 }));
-  fs.utimesSync(stabLock, tenMinAgo, tenMinAgo);
-  const rep2 = registered.get('workstationStability.repair')();
-  assert.equal(spawned.length, 2, 'expired maintenance.lock with recycled live PID must auto-heal');
-  spawned[1].cb(null, JSON.stringify({ mode: 'repair', changed: false, reviewRequired: false, targets: [] }));
-  await rep2;
-
-  // Verify reviewNotices caps at 32 entries across 40 distinct errors
-  for (let i = 0; i < 40; i++) {
-    const p = registered.get('workstationStability.status')();
-    spawned.at(-1).cb(null, JSON.stringify({ mode: 'status', changed: false, reviewRequired: true, targets: [{ id: `ext.${i}`, status: 'needs_review' }] }));
-    await p;
-  }
-  assert.ok(Object.keys(stateMap.get('reviewNotices') || {}).length <= 32, 'reviewNotices must stay capped at <= 32');
-
-  // 5. gallery-updates kills active child process on IDE dispose
-  const gTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gallery-dispose-'));
-  t.after(() => fs.rmSync(gTmp, { recursive: true, force: true }));
-  const gSrc = path.join(gTmp, 'source');
-  for (const rel of galleryUpdates.SOURCES) {
-    const dst = path.join(gSrc, rel);
-    fs.mkdirSync(path.dirname(dst), { recursive: true });
-    fs.copyFileSync(path.join(repoRoot, rel), dst);
-  }
-  const gExtDir = path.join(gTmp, 'extensions');
-  fs.mkdirSync(gExtDir, { recursive: true });
-  fs.writeFileSync(path.join(gExtDir, 'extensions.json'), '[]');
-  const gPlan = galleryUpdates.createPlan(gSrc, { extensionsDir: gExtDir, nodeExe: process.execPath, cliPath: process.execPath },
-    [{ id: 'usernamehw.errorlens', source: 'gallery' }], { version: '1.107.0', platform: 'win32-x64' });
-  const gProfile = path.join(gTmp, 'editor-profile.json');
-  fs.writeFileSync(gProfile, JSON.stringify({ schema: 1, requestId: crypto.randomUUID(), galleryUpdates: gPlan }));
-  let childKilled = false;
-  const gCtx = { subscriptions: [] };
-  galleryUpdates.watchGalleryUpdates(
-    { workspace: { getConfiguration: () => ({ get: (_k, d) => d }) } },
-    gCtx,
-    { appendLine() {} },
-    { profileFile: gProfile, startupDelayMs: 5, intervalMs: 60000, execFile: () => ({ kill() { childKilled = true; } }) },
-  );
-  await new Promise(r => setTimeout(r, 40));
-  gCtx.subscriptions.forEach(s => s.dispose());
-  assert.equal(childKilled, true, 'disposing stability extension must kill active gallery updater child process');
 
   // 6. Calm TypeScript survives closed/throwing editor during fade & resetManagedSettings clears save pulses too
   let saveWill, saveDid, resetCmd;
@@ -1633,11 +1476,11 @@ test('v3.18.0 full-pack fixes: Switch GitHub Account, Commit stacks locally with
     'OK',
   );
 
-  // 11. bootstrap.ps1: Russian "нет" is never accepted as Yes, and Invoke-NativeStdout isolates stdout for gh api user
+  // 11. bootstrap.ps1 (setup 3.19): no question is asked in the terminal, and Invoke-NativeStdout isolates stdout for gh api user
   const bootstrapSrc = fs.readFileSync(path.join(repoRoot, 'scripts/bootstrap.ps1'), 'utf8');
   assert.match(bootstrapSrc, /function Invoke-NativeStdout/);
   assert.match(bootstrapSrc, /Invoke-NativeStdout \$gh @\('api', 'user'\)/);
-  assert.match(bootstrapSrc, /\\u043D\\u0435\\u0442/);
+  assert.doesNotMatch(bootstrapSrc, /Read-Host|ReadKey\(|\[Y\/N\]/i, 'setup runs without a terminal question');
 });
 
 

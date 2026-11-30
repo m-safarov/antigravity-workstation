@@ -3,7 +3,6 @@
 *.ttf binary
 *.vsix binary
 resources/mcp-runtime/** -text -whitespace
-/extensions/jelly-cursor/** -text
 
 # The setup archive (codeload ZIP of one commit) carries only what an install needs.
 # Fonts ship inside the Aster VSIX; setup registers them from the installed extension.

@@ -14,16 +14,17 @@ function runtime(overrides = {}) {
     statfsSync: () => ({ bavail: 10000000n, bsize: 4096n }), ...overrides };
 }
 
-test('Small and large RAM configurations receive bounded TypeScript heaps instead of the same 4 GiB cap', () => {
-  for (const [gib, wanted] of [[1, 256], [2, 512], [4, 1024], [8, 2048], [16, 4096], [64, 4096]]) {
+test('The TypeScript heap ceiling never drops below the IDE default 3 GiB and grows with RAM up to 6 GiB', () => {
+  // A ceiling, not a reservation: package auto-imports in a Next.js project need the IDE's own 3072 MiB default.
+  for (const [gib, wanted] of [[1, 3072], [4, 3072], [8, 3072], [16, 4096], [20, 5120], [24, 6144], [64, 6144]]) {
     assert.equal(typeScriptMemoryLimit(gib * GIB), wanted, gib + ' GiB RAM');
   }
-  for (const unknown of [NaN, Infinity, 0, -1]) assert.equal(typeScriptMemoryLimit(unknown), 1024);
+  for (const unknown of [NaN, Infinity, 0, -1]) assert.equal(typeScriptMemoryLimit(unknown), 3072);
 });
 
 test('Low available RAM and storage warn without selecting a reduced extension profile or disabling features', () => {
   const report = inspectResources(env, runtime({ freemem: () => 128 * MIB, statfsSync: () => ({ bavail: 32000n, bsize: 4096n }) }));
-  assert.equal(report.typeScriptMemoryMiB, 1024);
+  assert.equal(report.typeScriptMemoryMiB, 3072);
   assert.ok(report.warnings.some(value => value.includes('RAM')));
   assert.ok(report.warnings.some(value => value.includes('disk space')));
   assert.ok(report.storage.length >= 2);

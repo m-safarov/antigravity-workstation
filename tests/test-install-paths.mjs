@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const { getEnvironmentPaths } = require('../lib/paths.js');
-const { expectedSettings, homeTemplate } = require('../lib/profile-settings.js');
+const { expectedSettings, homeTemplate, workbenchHtmlPath } = require('../lib/profile-settings.js');
 const { runInstaller } = require('../lib/installer.js');
 const { installCustomGithubPanel } = require('../lib/extensions.js');
 const repoRoot = path.resolve(import.meta.dirname, '..');
@@ -55,7 +55,8 @@ for (const drive of ['C', 'D']) {
       assert.equal(env.gitBashPath, gitBash);
       assert.equal(env.nativeHooksJson, path.win32.join(io.env.USERPROFILE, '.gemini', 'antigravity-ide', 'hooks.json'));
       const settings = expectedSettings(env);
-      assert.equal(settings['jellyCursor.workbenchHtmlPath'], root.replace(/\\/g, '/') + '/resources/app/out/vs/code/electron-browser/workbench/workbench.html');
+      assert.equal(workbenchHtmlPath(env).replace(/\\/g, '/'), root.replace(/\\/g, '/') + '/resources/app/out/vs/code/electron-browser/workbench/workbench.html');
+      assert.ok(!Object.keys(settings).some(key => key.startsWith('jellyCursor.')), 'Jelly Cursor (retired in 3.19) gets no settings');
       assert.equal(settings['terminal.integrated.profiles.windows']['Git Bash'].path, gitBash);
       const mcp = JSON.parse(homeTemplate({ ...env, nodeExe: 'D:\\Node Runtime\\node.exe' }, 'config/mcp/active.template.json'));
       assert.equal(mcp.mcpServers['chrome-devtools-mcp'].command, 'D:/Node Runtime/node.exe');
@@ -219,7 +220,8 @@ for (const drive of ['C', 'D']) test(`Real filesystem install uses an IDE root o
   const result = runInstaller(options);
   assert.equal(result.success, true, result.failures.join('; '));
   const settings = JSON.parse(fs.readFileSync(env.settingsJson, 'utf8'));
-  assert.equal(settings['jellyCursor.workbenchHtmlPath'], workbench.replace(/\\/g, '/'));
+  assert.equal(workbenchHtmlPath(env), workbench, 'the interface addon targets the renderer this IDE actually ships');
+  assert.ok(!Object.keys(settings).some(key => key.startsWith('jellyCursor.')));
   assert.equal(settings['typescript.validate.enable'], true);
   assert.ok(fs.existsSync(path.join(userProfile, '.gemini/GEMINI.md')));
   assert.equal(fs.existsSync(path.join(env.localAppData, 'Programs/Antigravity IDE')), false);
@@ -309,7 +311,7 @@ test('README step 0 sets the GitHub identity and both AI prompts are self-contai
   assert.match(windows, /installerSha256/);
   const mac = fs.readFileSync(path.join(repoRoot, 'docs/prompts/MAC-AI-SETUP.md'), 'utf8');
   assert.match(mac, /на Mac его НЕ запускай/);
-  for (const key of ['scripts/macos-setup.cjs" --app', '--mode 2', 'jellyCursor.workbenchHtmlPath', 'config/extensions.json', 'rules/GEMINI.template.md',
+  for (const key of ['scripts/macos-setup.cjs" --app', '--mode 2', 'workstation-ui:start', 'config/extensions.json', 'rules/GEMINI.template.md',
     'npm ci', 'agent-browser@<version>', 'Tab to Jump', 'full-reset'])
     assert.ok(mac.includes(key), 'macOS prompt covers ' + key);
   for (const prompt of [windows, mac]) {
@@ -354,30 +356,31 @@ test('The first start after the reset closes the IDE the normal way and stops it
   assert.equal(bootstrap.split('Get-Process -Name $IdeNames').length, 2, 'every check goes through Get-IdeProcesses');
 });
 
-test('A running Antigravity is named with its PID and path, and only an interactive Y closes it', () => {
+test('A running Antigravity IDE is closed without a question: normal close first, a forced stop only at the deadline', () => {
   const bootstrap = fs.readFileSync(path.join(repoRoot, 'scripts/bootstrap.ps1'), 'utf8');
   assert.doesNotMatch(bootstrap, /[^\x00-\x7f]/, 'Windows PowerShell 5.1 reads the BOM-less script in the ANSI code page');
-  const codes = bootstrap.match(/\$CloseQuestion = \(-join \[char\[\]\]\(([^)]*)\)\) \+ '\? \(Y\/N\)'/)[1];
-  assert.equal(String.fromCharCode(...codes.split(',').map(code => Number(code.trim()))) + '? (Y/N)', 'Закрыть? (Y/N)');
-  const start = bootstrap.indexOf('function Test-ReadyToRun {');
-  const body = bootstrap.slice(start, bootstrap.indexOf('\n}\n', start));
-  assert.match(body, /\$running = @\(Get-IdeProcesses\)/);
-  assert.match(body, /'    \{0\}  PID \{1\}  \{2\}' -f \$process\.ProcessName, \$process\.Id, \$file/);
-  const ask = body.indexOf('Read-Host $CloseQuestion'), interactive = body.indexOf('if (Test-InteractiveHost)');
-  assert.ok(interactive > 0 && ask > interactive, 'the question is asked only when someone can answer it');
-  assert.match(body, /if \(\$answer -notmatch '\^\\s\*\(n\|no\|\\u043D\\u0435\\u0442\)\\b' -and \$answer -match '\^\\s\*\(y\|yes\|\\u0434\|\\u043D\\s\*\$\)'\) \{\s*\$closed = Stop-Ide 15/);
-  assert.ok(body.indexOf("'PAUSED: Antigravity is still running. Nothing was changed.'") > ask, 'N or no answer keeps the pause');
-  const host = bootstrap.slice(bootstrap.indexOf('function Test-InteractiveHost {'));
-  assert.match(host.slice(0, host.indexOf('\n}\n')), /\[Console\]::IsInputRedirected[\s\S]*'\^-noni'/);
+  assert.doesNotMatch(bootstrap, /Read-Host|ReadKey\(|\(Y\/N\)|CloseQuestion/, 'setup asks nothing in the terminal');
+  const body = name => { const start = bootstrap.indexOf('function ' + name + ' {'); assert.ok(start >= 0, name); return bootstrap.slice(start, bootstrap.indexOf('\n}\n', start)); };
+  const ready = body('Test-ReadyToRun');
+  assert.match(ready, /\$running = @\(Get-IdeProcesses\)/);
+  assert.match(ready, /\$closed = Stop-Ide 20/);
+  assert.match(ready, /TERM_PROGRAM/, 'setup still refuses to run inside the editor terminal');
+  assert.match(ready, /PAUSED: Antigravity IDE is still running and could not be closed\. Nothing was changed\./);
+  const stop = body('Stop-Ide([int]$Seconds)');
+  assert.ok(stop.indexOf('CloseMainWindow()') > 0 && stop.indexOf('CloseMainWindow()') > stop.indexOf('if ($now -ge $deadline)'), 'windows are asked to close the normal way');
+  assert.match(stop, /Stop-Process -Force/, 'only what still runs at the deadline is stopped');
 });
 
-test('Bootstrap, README and the native catalog name the same IDE 2.9.0, 2.8.0, 2.7.0 and 2.6.0 official installers', () => {
+test('Bootstrap, README and the native catalog name the same IDE 2.9.0 and 2.8.0 official installers', () => {
   const readme = fs.readFileSync(path.join(repoRoot, 'README.md'), 'utf8');
   const bootstrap = fs.readFileSync(path.join(repoRoot, 'scripts/bootstrap.ps1'), 'utf8');
   const catalog = JSON.parse(fs.readFileSync(path.join(repoRoot, 'config/native-compatibility.json'), 'utf8'));
-  assert.match(bootstrap, /\$IdeVersions = @\('2\.9\.0', '2\.8\.0', '2\.7\.0', '2\.6\.0'\)/);
+  assert.match(bootstrap, /\$IdeVersions = @\('2\.9\.0', '2\.8\.0'\)/);
+  // 2.7.0 and 2.6.0 are no longer supported: they are only recognized, so the user is told to update.
+  assert.match(bootstrap, /\$RecognizedUntestedVersions = @\('2\.7\.0', '2\.6\.0'/);
   const template = bootstrap.match(/\$IdeDownload = '([^']+)'/)[1];
-  assert.deepEqual([...new Set(catalog.builds.map(build => build.ideVersion))].sort(), ['2.6.0', '2.7.0', '2.8.0', '2.9.0']);
+  assert.deepEqual([...new Set(catalog.builds.map(build => build.ideVersion))].sort(), ['2.8.0', '2.9.0']);
+  for (const old of ['2.7.0', '2.6.0']) assert.ok(!readme.includes('/stable/' + old + '-'), 'README no longer links IDE ' + old);
   for (const build of catalog.builds) {
     if (build.ideVersion === '2.9.0') assert.equal(template.replace('{0}', build.architecture), build.source.installerUrl, 'Bootstrap recommends the newest audited installer');
     assert.ok(readme.includes(build.source.installerUrl), 'README links the official ' + build.architecture + ' installer');

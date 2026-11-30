@@ -112,8 +112,8 @@ test('selectTheme opens the click-only picker: navigation writes nothing, only a
   await accepts();
   for (let attempt = 0; attempt < 20 && !values['asterAppearance.theme']; attempt++) await new Promise(resolve => setImmediate(resolve));
   assert.equal(values['asterAppearance.theme'], 'GitHub Dark', 'only the explicit accept commits the picked theme');
-  assert.equal(values['workbench.colorTheme'], 'Visual Studio Dark');
-  assert.equal(values['workbench.colorCustomizations']['[Visual Studio Dark]']['editor.background'], themes.find('GitHub Dark').colors['editor.background']);
+  assert.equal(values['workbench.colorTheme'], 'Aster GitHub Dark', 'the palette is a real IDE theme, so other extensions see a complete theme');
+  assert.equal(values['workbench.colorCustomizations'], undefined, 'no palette colours are copied into settings.json');
 });
 const digest=bytes=>crypto.createHash('sha256').update(bytes).digest('hex');
 function luminance(hex){const rgb=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255).map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4);return rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722;}
@@ -125,7 +125,7 @@ test('the managed profile draws diagnostics at the calm opacity the palettes use
   }
   for(const sev of ['error','warning','info'])assert.match(customization['editor'+sev[0].toUpperCase()+sev.slice(1)+'.foreground'],new RegExp('^#[0-9a-f]{6}'+DIAGNOSTIC_ALPHA[sev]+'$','i'),sev+' squiggle opacity');
 });
-test('eleven distinct palettes colour every IDE surface with readable code and calm diagnostics without Error Lens backgrounds',()=>{
+test('twenty-two distinct palettes colour every IDE surface with readable code and calm diagnostics without Error Lens backgrounds',()=>{
   const {DIAGNOSTIC_ALPHA}=require('../scripts/build-aster.cjs');
   const managed=JSON.parse(fs.readFileSync(path.join(source,'../../config/settings.json')));
   assert.equal(managed['editor.renderLineHighlight'],'none');
@@ -140,10 +140,21 @@ test('eleven distinct palettes colour every IDE surface with readable code and c
     assert.match(managed[key],/^'JetBrains Mono'/,key+' must be set on a fresh install, not only after the studio is used');
   }
   assert.equal(managed['asterAppearance.theme'],'One Dark Pro');
-  assert.equal(managed['workbench.colorTheme'],themes.BASE.dark);
-  assert.equal(pkg.contributes.themes,undefined,'Contributed themes would bring back the IDE picker that previews while hovering');
-  assert.deepEqual(themes.THEMES.map(t=>t.name),['One Dark Pro','One Dark Obsidian','One Dark Carbon','Dracula','Tokyo Night','Catppuccin Mocha','GitHub Dark','Latte Mist','Catppuccin Latte','Latte Cream','One Light','GitHub Light']);
-  assert.equal(palettes.length,12);assert.equal(new Set(themes.THEMES.map(t=>t.name.toLowerCase())).size,12);
+  assert.equal(managed['workbench.colorTheme'],'Aster One Dark Pro');
+  assert.deepEqual(themes.THEMES.map(t=>t.name),['One Dark Pro','One Dark Obsidian','One Dark Carbon','Dracula','Tokyo Night','Catppuccin Mocha','GitHub Dark',
+    'Darcula','Xcode Dark','Noctis','Andromeda','Bluloco Dark',
+    'Latte Mist','Catppuccin Latte','Latte Cream','One Light','GitHub Light',
+    'Tokyo Night Light','Bluloco Light','Flexoki Light','IntelliJ Light','Xcode Light']);
+  assert.equal(palettes.length,22);assert.equal(new Set(themes.THEMES.map(t=>t.name.toLowerCase())).size,22);
+  assert.equal(themes.THEMES.filter(t=>t.type==='dark').length,12);assert.equal(themes.THEMES.filter(t=>t.type==='light').length,10);
+  // Every palette is a contributed IDE theme: Prisma, Error Lens and the IDE itself see a complete theme with its own id.
+  assert.deepEqual(pkg.contributes.themes.map(item=>item.id),themes.THEMES.map(t=>'Aster '+t.name));
+  for(const item of pkg.contributes.themes){
+    const t=themes.find(item.id),file=JSON.parse(fs.readFileSync(path.join(source,item.path),'utf8'));
+    assert.equal(item.label,item.id);assert.equal(item.uiTheme,t.type==='light'?'vs':'vs-dark',item.id);
+    assert.equal(file.name,t.name);assert.ok(Array.isArray(file.tokenColors)&&file.tokenColors.length>=50,item.id+' carries full syntax colours');
+    assert.equal(file.semanticHighlighting,true,item.id+' supports semantic highlighting');
+  }
   assert.deepEqual(fs.readdirSync(path.join(source,'themes')).sort(),themes.THEMES.map(t=>t.name.toLowerCase().replace(/[^a-z0-9]+/g,'-')+'.json').sort(),'no orphan theme files');
   // Near-duplicates removed in 1.3.0 and replaced palettes in 1.10.0 map cleanly to kept palettes.
   assert.deepEqual(['Monokai','Material Palenight','Shades of Purple','Nord','Ayu Mirage','Light Owl'].map(name=>themes.find(name).name),['Dracula','Tokyo Night','One Dark Obsidian','One Dark Carbon','One Dark Obsidian','Latte Mist']);
@@ -178,7 +189,7 @@ test('eleven distinct palettes colour every IDE surface with readable code and c
       assert.ok(contrast>=4.5,`${t.name}: ${fg} contrast ${contrast}`);
     }
   }
-  assert.equal(backgrounds.size,12);
+  assert.equal(backgrounds.size,22);
   // No palette repeats another: across background, text and twelve code roles of
   // the themes they follow, every two palettes of a kind differ by 0.10 in OKLab on average.
   const {toOklch}=require('../extensions/aster-appearance/color.cjs');
@@ -197,48 +208,51 @@ test('eleven distinct palettes colour every IDE surface with readable code and c
     assert.equal(new Set(roles).size,roles.length,t.name+': keyword, function, string, number, type and comment are distinct');
   }
 });
-test('a palette is applied as theme-scoped colours: personal colours stay, the previous Aster block is replaced, migrations work',()=>{
+test('a palette is applied as its own IDE theme: personal colours stay, Aster 1.x blocks are removed, tuning is one block for that theme',()=>{
   const github=themes.find('GitHub Light'),oceanic=themes.find('oceanic pro');
   assert.equal(oceanic.name,'Catppuccin Mocha','an earlier palette opens its closest kept palette');assert.equal(themes.find('neon cyan').name,'Catppuccin Mocha');assert.equal(themes.find('ligth').name,'Catppuccin Latte');
-  const values={'workbench.colorCustomizations':{'editorError.foreground':'#f8717126','[Personal Theme]':{'editor.background':'#abcdef'}},
-    'editor.tokenColorCustomizations':{textMateRules:[{name:'mine',scope:'comment',settings:{foreground:'#123456'}}]}};
+  assert.equal(themes.find('Aster Darcula').name,'Darcula','the theme id finds its palette');
+  const legacyColors=themes.blocks(themes.find('One Dark Pro'),{}).colors,legacyTokens=themes.blocks(themes.find('One Dark Pro'),{}).tokens;
+  const values={'workbench.colorCustomizations':{'editorError.foreground':'#f8717126','[Personal Theme]':{'editor.background':'#abcdef'},'[Visual Studio Dark]':legacyColors},
+    'editor.tokenColorCustomizations':{textMateRules:[{name:'mine',scope:'comment',settings:{foreground:'#123456'}}],'[Visual Studio Dark]':legacyTokens}};
   const apply=changes=>Object.assign(values,structuredClone(changes)),read=key=>values[key];
   apply(themes.themeChanges(read,github));
-  const light=values['workbench.colorCustomizations']['[Visual Studio Light]'];
-  assert.equal(light['editor.background'],github.colors['editor.background']);
-  assert.equal(Object.hasOwn(light,'editorError.foreground'),false,'a colour the user sets for every theme keeps winning');
+  assert.equal(values['workbench.colorTheme'],'Aster GitHub Light');assert.equal(values['asterAppearance.theme'],'GitHub Light');
+  assert.equal(values['workbench.colorCustomizations']['[Visual Studio Dark]'],undefined,'the Aster 1.x palette block leaves settings.json');
+  assert.equal(values['editor.tokenColorCustomizations']['[Visual Studio Dark]'],undefined);
+  assert.equal(values['workbench.colorCustomizations']['editorError.foreground'],'#f8717126','a colour the user sets for every theme keeps winning');
   assert.deepEqual(values['workbench.colorCustomizations']['[Personal Theme]'],{'editor.background':'#abcdef'});
-  assert.deepEqual(values['editor.tokenColorCustomizations'].textMateRules[0].name,'mine');
-  assert.equal(values['workbench.colorTheme'],'Visual Studio Light');assert.equal(values['asterAppearance.theme'],'GitHub Light');
-  apply(themes.themeChanges(read,oceanic));
-  assert.equal(values['workbench.colorCustomizations']['[Visual Studio Light]']['editor.background'],github.colors['editor.background'],
-    'the light block stays while Visual Studio Light is still on screen, so the switch never flashes the plain theme');
-  apply(themes.themeChanges(read,themes.find('One Dark Carbon')));
-  assert.equal(values['workbench.colorCustomizations']['[Visual Studio Light]'],undefined,'the unused Aster block goes with the next switch');
-  assert.equal(values['editor.tokenColorCustomizations']['[Visual Studio Light]'],undefined);
-  values['workbench.colorTheme']='Visual Studio Light';values['workbench.colorCustomizations']['[Visual Studio Dark]']=structuredClone(values['workbench.colorCustomizations']['[Visual Studio Dark]']);
-  assert.ok(themes.themeChanges(read,github,undefined,true)['workbench.colorCustomizations']['[Visual Studio Dark]'],'startup sync keeps it and writes nothing only to tidy up');
-  values['workbench.colorTheme']='Visual Studio Dark';
-  assert.ok(values['editor.semanticTokenColorCustomizations']['[Visual Studio Dark]'].enabled);
+  assert.equal(values['editor.tokenColorCustomizations'].textMateRules[0].name,'mine');
+  assert.equal(values['workbench.colorCustomizations']['[Aster GitHub Light]'],undefined,'an untuned palette writes no colours at all');
+  // A block the user wrote for a Visual Studio theme is kept.
   values['workbench.colorCustomizations']['[Visual Studio Light]']={'editor.background':'#f9f9f7'};
   apply(themes.themeChanges(read,themes.find('One Dark Pro')));
-  assert.deepEqual(values['workbench.colorCustomizations']['[Visual Studio Light]'],{'editor.background':'#f9f9f7'},'a block the user wrote is kept');
+  assert.deepEqual(values['workbench.colorCustomizations']['[Visual Studio Light]'],{'editor.background':'#f9f9f7'});
+  // Startup: the Aster theme id, an Aster 1.x palette over its base theme, or an old label migrate; a native theme stays.
+  assert.equal(themes.pending(key=>({'workbench.colorTheme':'Aster Noctis'})[key]).name,'Noctis');
   assert.equal(themes.pending(key=>({'workbench.colorTheme':'git hab light'})[key]).name,'GitHub Light','an old contributed label migrates');
   assert.equal(themes.pending(key=>({'workbench.colorTheme':'Tokyo Night'})[key],name=>name==='Tokyo Night'),undefined,'the IDE\'s own Tokyo Night theme wins over the palette name');
   assert.equal(themes.pending(key=>({'workbench.colorTheme':'Antigravity Dark','asterAppearance.theme':'One Dark'})[key]),undefined,'a native theme stays');
   assert.equal(themes.pending(key=>({'workbench.colorTheme':'Visual Studio Dark','asterAppearance.theme':'One Dark'})[key]).name,'One Dark Pro');
-  assert.equal(themes.pending(key=>({'asterAppearance.theme':'One Dark'})[key]).name,'One Dark Pro','a profile without its own theme gets the shared palette');
-  // Brightness and contrast retune only code colours, stay readable, and the
-  // retuned block is still recognised as Aster's when the other kind is chosen.
-  const tuned=themes.themeChanges(read,themes.find('Dracula'),{brightness:30,contrast:30});
+  // Setup moves an Aster 1.x profile before the IDE starts.
+  const legacy={'workbench.colorTheme':'Visual Studio Light','asterAppearance.theme':'GitHub Light','workbench.colorCustomizations':{'[Visual Studio Light]':themes.blocks(github,{}).colors,'[Visual Studio Dark]':{'editor.background':'#000001'}}};
+  const migrated=themes.migrateLegacy(legacy);
+  assert.equal(migrated['workbench.colorTheme'],'Aster GitHub Light');
+  assert.deepEqual(migrated['workbench.colorCustomizations'],{'[Visual Studio Dark]':{'editor.background':'#000001'}},'only the Aster-shaped block goes');
+  assert.deepEqual(themes.migrateLegacy({'workbench.colorTheme':'Monokai','asterAppearance.theme':'GitHub Light'}),{},'a personal theme is left alone');
+  // Brightness and contrast retune only code colours, in one block scoped to that theme, and stay readable.
+  const dracula=themes.find('Dracula'),tuned=themes.themeChanges(read,dracula,{brightness:30,contrast:30});
   assert.equal(tuned['asterAppearance.brightness'],30);assert.equal(tuned['asterAppearance.contrast'],30);
-  const dracula=themes.find('Dracula'),rules=tuned['editor.tokenColorCustomizations']['[Visual Studio Dark]'].textMateRules;
-  assert.deepEqual(tuned['workbench.colorCustomizations']['[Visual Studio Dark]']['editor.background'],dracula.colors['editor.background']);
+  assert.equal(tuned['workbench.colorCustomizations'],undefined,'workbench colours stay exactly as designed');
+  const rules=tuned['editor.tokenColorCustomizations']['[Aster Dracula]'].textMateRules;
   assert.ok(rules.some((rule,index)=>rule.settings.foreground!==dracula.tokenColors[index].settings.foreground),'code colours change');
   for(const rule of rules)assert.ok(contrast(rule.settings.foreground,dracula.colors['editor.background'])>=4.5,'tuned code stays readable');
+  apply(tuned);
+  const back=themes.themeChanges(read,dracula,{brightness:0,contrast:0});
+  assert.equal(back['editor.tokenColorCustomizations']['[Aster Dracula]'],undefined,'returning to 0 removes the tuning block');
   for(const level of [{brightness:-30,contrast:-20},{brightness:30,contrast:30}]){
-    const block=themes.themeChanges(read,dracula,level);
-    for(const kind of ['tokens','semantic'])assert.ok(themes.owned(kind,block[themes.KEYS[kind]]['[Visual Studio Dark]']),kind+' block stays owned');
+    const block=themes.themeChanges(()=>undefined,dracula,level);
+    for(const kind of ['tokens','semantic'])assert.ok(themes.owned(kind,block[themes.KEYS[kind]]['[Aster Dracula]']),kind+' block stays owned');
   }
   assert.deepEqual(themes.tuning({brightness:99,contrast:-99}),{brightness:30,contrast:-20});
 });
@@ -451,7 +465,7 @@ test('Malformed or linked appearance inventory refuses without changing any fore
 });
 
 test('real Antigravity native theme options are offered beside Aster palettes, never as duplicates', () => {
-  assert.equal(pkg.contributes.themes, undefined);
+  assert.ok(pkg.contributes.themes.every(theme => theme.id.startsWith('Aster ')), 'Aster contributes only its own palettes');
   assert.ok(!themes.THEMES.some(theme => /^Antigravity /.test(theme.name)));
   const module = { exports: {} }, nativeRequire = createRequire(path.join(source, 'extension.cjs'));
   vm.runInNewContext(fs.readFileSync(path.join(source, 'extension.cjs'), 'utf8'), {
@@ -462,13 +476,14 @@ test('real Antigravity native theme options are offered beside Aster palettes, n
   } } }]);
   for (const ids of [['Antigravity Light', 'Antigravity Dark'], ['Default Light Modern', 'Default Dark Modern']]) {
     assert.deepEqual(Array.from(options(ids), item => item.value), ids,
-      'The panel must write registered theme IDs, including the official 2.6.0 defaults');
+      'The panel must write registered theme IDs, including the official IDE defaults');
     assert.deepEqual(Array.from(options(ids), item => item.label), ['Antigravity Light', 'Antigravity Dark']);
   }
   assert.equal(options([]).length, 0, 'Unknown theme IDs must never be offered as working native themes');
   assert.equal(options(['Default Light Modern', 'Antigravity Light'])[0].value, 'Antigravity Light');
-  assert.ok(!Object.values(themes.BASE).some(base => ['Default Light Modern', 'Default Dark Modern', 'Antigravity Light', 'Antigravity Dark'].includes(base)),
-    'Aster colours never ride on the theme Antigravity itself offers as Light/Dark');
+  assert.equal(options(pkg.contributes.themes.map(theme => theme.id)).length, 0, 'Aster theme ids are never offered twice as native themes');
+  assert.ok(!Object.values(themes.LEGACY_BASE).some(base => ['Default Light Modern', 'Default Dark Modern', 'Antigravity Light', 'Antigravity Dark'].includes(base)),
+    'Aster colours never rode on the theme Antigravity itself offers as Light/Dark');
 });
 test('fifty theme and font switches do not alter personal settings or color rules', async () => {
   const personal = {
@@ -578,8 +593,10 @@ test('the IDE themes sit among the Aster palettes: two sections in the studio an
   assert.deepEqual([...new Set(gallery.map(option => option.section))], ['Тёмные', 'Светлые'], 'exactly two sections, dark first');
   const names = section => gallery.filter(option => option.section === section).map(option => option.label);
   const bright = value => toOklch(value)[0];
-  assert.deepEqual(names('Тёмные'), ['GitHub Dark', 'One Dark Obsidian', 'Tokyo Night', 'Dark+', 'Antigravity Dark', 'Catppuccin Mocha', 'One Dark Carbon', 'Solarized Dark', 'Dracula', 'One Dark Pro']);
-  assert.deepEqual(names('Светлые'), ['Latte Mist', 'Latte Cream', 'Catppuccin Latte', 'One Light', 'Antigravity Light', 'Light+', 'GitHub Light']);
+  assert.deepEqual(names('Тёмные'), ['GitHub Dark', 'One Dark Obsidian', 'Tokyo Night', 'Dark+', 'Antigravity Dark', 'Xcode Dark', 'Catppuccin Mocha', 'Noctis',
+    'One Dark Carbon', 'Solarized Dark', 'Andromeda', 'Bluloco Dark', 'Dracula', 'Darcula', 'One Dark Pro']);
+  assert.deepEqual(names('Светлые'), ['Tokyo Night Light', 'Latte Mist', 'Latte Cream', 'Catppuccin Latte', 'One Light', 'Bluloco Light', 'Xcode Light',
+    'Flexoki Light', 'IntelliJ Light', 'Antigravity Light', 'Light+', 'GitHub Light']);
   for (const section of ['Тёмные', 'Светлые']) {
     const list = gallery.filter(option => option.section === section).map(option => bright(option.swatch.background));
     assert.deepEqual(list, [...list].sort((a, b) => a - b), section + ' goes from the darkest editor background to the brightest');

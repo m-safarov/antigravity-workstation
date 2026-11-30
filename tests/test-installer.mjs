@@ -160,8 +160,11 @@ test('Invalid configuration error includes its path without exposing private JSO
 
 test('Repository declares the exact current settings, rules, guides and four local extensions', () => {
   const settings = readJson(path.join(repoRoot, 'config/settings.json'));
-  // 286: 3.16.0 adds tailwindCSS.files.exclude and TS/JS autoImportFileExcludePatterns for Next.js/React speed.
-  assert.equal(Object.keys(settings).length, 286);
+  // 249: 3.19.0 drops 42 settings of retired extensions (Jelly Cursor, Oxc, Path/npm IntelliSense) and adds
+  // five startup/telemetry speed-ups (startupEditor, ignoreRecommendations, telemetry, followSymlinks, experiments).
+  assert.equal(Object.keys(settings).length, 249);
+  for (const [key, value] of [['workbench.startupEditor', 'none'], ['extensions.ignoreRecommendations', true], ['telemetry.telemetryLevel', 'off'],
+    ['search.followSymlinks', false], ['workbench.enableExperiments', false]]) assert.equal(settings[key], value, key);
   assert.equal(settings['accessibility.signalOptions.volume'], 0);
   for (const key of ['accessibility.voice.autoSynthesize', 'accessibility.voice.keywordActivation', 'accessibility.voice.speechTimeout']) {
     assert.equal(Object.hasOwn(settings, key), false, key + ' is not a setting of this IDE');
@@ -180,9 +183,9 @@ test('Repository declares the exact current settings, rules, guides and four loc
   ]);
   assert.deepEqual(fs.readdirSync(path.join(repoRoot, 'resources/guides')).sort(), ['design.md', 'full-stack.md']);
   const extensions = readJson(path.join(repoRoot, 'config/extensions.json'));
-  assert.equal(extensions.length, 26);
+  assert.equal(extensions.length, 21);
   assert.equal(new Set(extensions.map(item => item.id.toLowerCase())).size, extensions.length);
-  assert.equal(extensions.filter(item => item.source === 'gallery').length, 21);
+  assert.equal(extensions.filter(item => item.source === 'gallery').length, 17);
   assert.ok(!extensions.some(item => /turbo-console-log|auto-rename-tag|mikestead\.dotenv|html-end-tag-labels/i.test(item.id)), 'Turbo Console Log, Auto Rename Tag, DotENV and HTML End Tag Labels are removed');
   assert.equal(require('../lib/extensions').RETIRED_EXTENSIONS['mikestead.dotenv'], true, 'mikestead.dotenv is retired in favor of built-in dotenv');
   assert.equal(require('../lib/extensions').RETIRED_EXTENSIONS['anteprimorac.html-end-tag-labels'], true, 'anteprimorac.html-end-tag-labels is retired');
@@ -191,7 +194,7 @@ test('Repository declares the exact current settings, rules, guides and four loc
   }
   assert.deepEqual(extensions.filter(item => item.optional), [], 'every catalog extension is installed');
   assert.deepEqual(extensions.filter(item => item.source === 'local-vsix').map(item => item.id).sort(), [
-    'iranon.jelly-cursor', 'workstation.aster-appearance', 'workstation.calm-typescript', 'workstation.git-branch-panel', 'workstation.stability-helper',
+    'workstation.aster-appearance', 'workstation.calm-typescript', 'workstation.git-branch-panel', 'workstation.stability-helper',
   ]);
   const tsRoot = path.join(repoRoot, 'extensions/calm-typescript');
   const tsPkg = readJson(path.join(tsRoot, 'package.json'));
@@ -217,7 +220,7 @@ test('Payload discovers a new skill, rule and script without changing installer 
   put(path.join(source, 'rules/future-demo.template.md'), '---\ntrigger: always_on\n---\nCurrent rule.\n');
   put(path.join(source, 'skills/future-demo/SKILL.md'), '---\nname: future-demo\n---\nCurrent skill.\n');
   put(path.join(source, 'scripts/future-demo.mjs'), 'export const current = true;\n');
-  for (const name of ['agents', 'resources/guides', 'config/jelly-cursor']) fs.mkdirSync(path.join(source, name), { recursive: true });
+  for (const name of ['agents', 'resources/guides', 'config/unknown-folder']) fs.mkdirSync(path.join(source, name), { recursive: true });
   const payload = collectPayload(source, 'Шеф');
   assert.deepEqual(payload.map(item => item.key).sort(), [
     'rules/future-demo.md', 'scripts/future-demo.mjs', 'skills/future-demo/SKILL.md',

@@ -13,20 +13,21 @@ test('Default full extension profile keeps the complete catalog and installs eve
   for (let i = 0; i < catalog.length; i++) assert.strictEqual(selected[i], catalog[i]);
   assert.deepEqual(selectExtensions(catalog, 'full'), catalog);
   assert.equal(selected.some(extension => extension.optional), false, 'no catalog entry is skipped');
-  assert.equal(selected.find(extension => extension.id === 'iranon.jelly-cursor').source, 'local-vsix');
+  assert.equal(catalog.length, 21, '17 Marketplace extensions and 4 local Workstation VSIX');
+  assert.deepEqual(catalog.filter(extension => extension.source === 'local-vsix').map(extension => extension.id).sort(),
+    ['workstation.aster-appearance', 'workstation.calm-typescript', 'workstation.git-branch-panel', 'workstation.stability-helper']);
 });
 
-test('Lite selects eleven catalog entries with Aster replacing the managed One Dark Pro dependency', () => {
+test('Lite selects eight catalog entries with Aster replacing the managed One Dark Pro dependency', () => {
   const selected = selectExtensions(catalog, 'lite');
-  assert.equal(selected.length, 11, 'linked editing replaced Auto Rename Tag');
+  assert.equal(selected.length, 8, 'the IDE completes paths and packages itself, so Path/npm IntelliSense left lite with the catalog');
   assert.deepEqual(selected.map(extension => extension.id), catalog.filter(extension => EXTENSION_PROFILES.lite.include.includes(extension.id)).map(extension => extension.id));
   assert.deepEqual(selected.filter(extension => extension.source === 'local-vsix'),
     catalog.filter(extension => extension.source === 'local-vsix'));
-  for (const id of ['esbenp.prettier-vscode', 'pkief.material-icon-theme', 'workstation.aster-appearance', 'ms-ceintl.vscode-language-pack-ru',
-    'christian-kohler.path-intellisense', 'christian-kohler.npm-intellisense', 'iranon.jelly-cursor']) {
+  for (const id of ['esbenp.prettier-vscode', 'pkief.material-icon-theme', 'workstation.aster-appearance', 'ms-ceintl.vscode-language-pack-ru']) {
     assert.ok(selected.some(extension => extension.id === id), id);
   }
-  for (const id of ['dsznajder.es7-react-js-snippets', 'oxc.oxc-vscode']) {
+  for (const id of ['dsznajder.es7-react-js-snippets', 'dbaeumer.vscode-eslint']) {
     assert.ok(!selected.some(extension => extension.id === id), id);
     assert.ok(catalog.some(extension => extension.id === id), id + ' remains available in full');
   }

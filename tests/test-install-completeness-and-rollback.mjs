@@ -48,7 +48,6 @@ test('Preflight source integrity catches missing or corrupted bundled VSIX and f
   const before = snapshot(customRoots.userProfile);
 
   const calmVersion = require('../extensions/calm-typescript/package.json').version;
-  const jellyVersion = require('../extensions/jelly-cursor/package.json').version;
   const fontManifest = require('../config/font.json');
   const asterFonts = require('../extensions/aster-appearance/fonts.json');
   const secondaryAsterFont = asterFonts.find(family => family.id !== 'jetbrainsmono')?.files?.[0]?.file;
@@ -64,7 +63,7 @@ test('Preflight source integrity catches missing or corrupted bundled VSIX and f
   const cases = [
     ['corrupted calm-typescript VSIX', src => fs.appendFileSync(path.join(src, `extensions/calm-typescript/calm-typescript-${calmVersion}.vsix`), 'corrupt'), /Calm TypeScript VSIX hash mismatch/],
     ['missing calm-typescript VSIX', src => fs.unlinkSync(path.join(src, `extensions/calm-typescript/calm-typescript-${calmVersion}.vsix`)), /Calm TypeScript VSIX hash mismatch/],
-    ['corrupted jelly-cursor VSIX', src => fs.appendFileSync(path.join(src, `extensions/jelly-cursor/jelly-cursor-${jellyVersion}.vsix`), 'corrupt'), /Jelly Cursor VSIX checksum mismatch/, false],
+    ['corrupted stability VSIX', src => fs.appendFileSync(path.join(src, `extensions/workstation-stability/workstation-stability-${require('../extensions/workstation-stability/package.json').version}.vsix`), 'corrupt'), /Bundled stability VSIX checksum mismatch against source/, false],
     ['corrupted JetBrains Mono TTF (with extensions)', src => fs.appendFileSync(path.join(src, fontManifest.source, fontManifest.files[0].source), 'corrupt'), /source differs from the packaged VSIX|font checksum mismatch/i, false],
     ['corrupted JetBrains Mono TTF (skipExtensions)', src => fs.appendFileSync(path.join(src, fontManifest.source, fontManifest.files[0].source), 'corrupt'), /font checksum mismatch/i, true],
     ['corrupted Aster font TTF', src => fs.appendFileSync(path.join(src, 'extensions/aster-appearance', secondaryAsterFont), 'corrupt'), /source differs from the packaged VSIX|Aster font checksum mismatch/i, false],

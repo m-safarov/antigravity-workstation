@@ -286,28 +286,36 @@ async function openedHost(values, service, options) {
 }
 const PALETTE = ['workbench.colorCustomizations', 'editor.tokenColorCustomizations', 'editor.semanticTokenColorCustomizations'];
 
-test('a theme switch writes only the keys that change, colours before the base theme, with each key inspected once', async () => {
+test('a theme switch writes only the keys that change, tuning blocks before the theme, with each key inspected once', async () => {
   const ide = await openedHost({ 'workbench.colorTheme': 'Visual Studio Dark', 'asterAppearance.theme': 'One Dark Pro' });
+  assert.equal(ide.values['workbench.colorTheme'], 'Aster One Dark Pro', 'startup moves the Aster 1.x palette to its own theme');
   const switchTo = async value => {
     ide.writes.length = 0; ide.posted.length = 0; ide.counts.inspect = 0;
     ide.receive({ type: 'apply-theme', value }); await settle();
     assert.equal(ide.values['asterAppearance.theme'], value);
+    assert.equal(ide.values['workbench.colorTheme'], 'Aster ' + value);
     assert.deepEqual(ide.posted.map(message => message.type), ['state', 'result'], 'one state patch and one result, never a new page');
     return [...ide.writes];
   };
-  assert.deepEqual(await switchTo('Tokyo Night'), [...PALETTE, 'asterAppearance.theme'], 'dark to dark: four writes');
+  assert.deepEqual(await switchTo('Tokyo Night'), ['workbench.colorTheme', 'asterAppearance.theme'], 'dark to dark: two writes, no colours copied');
   assert.ok(ide.counts.inspect <= 7, 'five keys read once, two objects re-checked before writing: ' + ide.counts.inspect);
-  assert.deepEqual(await switchTo('Latte Mist'), [...PALETTE, 'workbench.colorTheme', 'asterAppearance.theme'], 'dark to light: five writes, the base theme last');
-  assert.ok(ide.values['workbench.colorCustomizations']['[Visual Studio Dark]'], 'the dark block stays while it is on screen: no flash of the plain theme');
-  assert.deepEqual(await switchTo('One Light'), [...PALETTE, 'asterAppearance.theme']);
-  assert.equal(ide.values['workbench.colorCustomizations']['[Visual Studio Dark]'], undefined, 'the unused dark block goes with the next switch, in writes made anyway');
+  assert.deepEqual(await switchTo('Latte Mist'), ['workbench.colorTheme', 'asterAppearance.theme'], 'dark to light: the same two writes');
+  assert.equal(ide.values['workbench.colorCustomizations'], undefined, 'no palette colours are copied into settings.json');
+  for (const key of PALETTE.slice(1)) assert.deepEqual(Object.keys(ide.values[key] || {}).filter(name => name.startsWith('[')), [], key + ' holds no theme block, only the global font-style rule');
   ide.writes.length = 0;
-  ide.receive({ type: 'apply-theme', value: 'One Light' }); await settle();
+  ide.receive({ type: 'apply-theme', value: 'Latte Mist' }); await settle();
   assert.deepEqual(ide.writes, [], 'the theme that is on writes nothing');
   assert.equal(ide.html.length, 1, 'the page is written once');
   ide.receive({ type: 'apply-tune', brightness: 10, contrast: -5 }); await settle();
   assert.equal(ide.values['asterAppearance.brightness'], 10); assert.equal(ide.values['asterAppearance.contrast'], -5);
   assert.equal(ide.posted.at(-1).message, 'Яркость и контраст применены.');
+  assert.ok(ide.values['editor.tokenColorCustomizations']['[Aster Latte Mist]'], 'tuning is one token block for the theme on screen');
+  assert.equal(ide.values['workbench.colorCustomizations'], undefined, 'workbench colours are never retuned');
+  const tuned = await switchTo('One Light');
+  assert.deepEqual(tuned, ['editor.tokenColorCustomizations', 'editor.semanticTokenColorCustomizations', 'workbench.colorTheme', 'asterAppearance.theme'],
+    'the tuning moves to the new theme first, the theme switch is the one visible repaint');
+  assert.equal(ide.values['editor.tokenColorCustomizations']['[Aster Latte Mist]'], undefined, 'the old tuning block goes');
+  assert.ok(ide.values['editor.tokenColorCustomizations']['[Aster One Light]']);
   await ide.commands.get('asterAppearance.open')();
   assert.equal(ide.html.length, 1, 'opening an open studio only reveals it');
 });
@@ -342,8 +350,9 @@ test('quick clicks coalesce: the theme being written finishes, then only the new
   for (const value of ['One Dark Carbon', 'Latte Mist', 'GitHub Dark', 'Dracula']) ide.receive({ type: 'apply-theme', value });
   holding = false; release(); await settle();
   assert.equal(ide.values['asterAppearance.theme'], 'Dracula', 'the newest click wins');
-  assert.deepEqual(ide.writes, [...PALETTE, 'asterAppearance.theme', ...PALETTE, 'asterAppearance.theme'],
+  assert.deepEqual(ide.writes, ['workbench.colorTheme', 'asterAppearance.theme', 'workbench.colorTheme', 'asterAppearance.theme'],
     'Tokyo Night (already being written) and Dracula; One Dark Carbon, Latte Mist and GitHub Dark are never written');
+  assert.equal(ide.values['workbench.colorTheme'], 'Aster Dracula');
   assert.deepEqual(ide.posted.filter(message => message.type === 'result').map(message => [message.action, message.value]), [['apply-theme', 'Dracula']], 'one result, for the newest theme');
   assert.equal(ide.posted.filter(message => message.type === 'state').length, 1, 'one state patch');
 });
@@ -357,7 +366,7 @@ test('the studio opens at once: the gallery never waits for the system font chec
   assert.equal(init.state.detecting, true);
   assert.deepEqual(init.sections.map(section => section.name), ['Тёмные', 'Светлые']);
   assert.equal(init.themes.length, themes.THEMES.length);
-  ide.values['asterAppearance.theme'] = 'One Dark Carbon';
+  ide.values['workbench.colorTheme'] = 'Aster One Dark Carbon';
   release(Object.fromEntries(fonts.map(font => [font.id, true]))); await settle();
   const state = ide.posted.filter(message => message.type === 'state').at(-1);
   assert.equal(state.detecting, undefined);
@@ -460,11 +469,11 @@ test('a saved palette that was removed opens its closest kept palette at startup
     'Everforest Dark': 'One Dark Carbon', 'Rose Pine Moon': 'One Dark Carbon', 'Kanagawa Wave': 'One Dark Carbon', 'Vitesse Dark': 'One Dark Carbon',
     'Solarized Light': 'Latte Cream', 'Ayu Light': 'Latte Cream', Nord: 'One Dark Carbon', 'Ayu Mirage': 'One Dark Obsidian', 'Light Owl': 'Latte Mist' };
   for (const [name, kept] of Object.entries(removed)) {
-    const theme = themes.find(kept), base = themes.BASE[theme.type];
+    const theme = themes.find(kept), base = themes.LEGACY_BASE[theme.type];
     const ide = host({ 'workbench.colorTheme': base, 'asterAppearance.theme': name });
     await ide.module.exports.activate(ide.context);
     assert.equal(ide.values['asterAppearance.theme'], kept, name);
-    assert.equal(ide.values['workbench.colorCustomizations'][`[${base}]`]['editor.background'], theme.colors['editor.background']);
+    assert.equal(ide.values['workbench.colorTheme'], themes.themeId(theme), name + ' opens as its kept Aster theme');
     await ide.commands.get('asterAppearance.open')(); ide.receive({ type: 'ready' }); await settle();
     assert.equal(ide.posted.find(message => message.type === 'init').state.theme, kept, 'the studio shows the kept palette');
   }

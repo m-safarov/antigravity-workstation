@@ -14,7 +14,6 @@ const { updateMcpConfig } = require('../lib/installer');
 const { planPayload } = require('../lib/owned-files');
 const { getEnvironmentPaths } = require('../lib/paths');
 const workbenchUi = require('../extensions/workstation-stability/workbench-ui.cjs');
-const jellyPatch = require('../extensions/workstation-stability/jelly-patch.cjs');
 const profile = require('../extensions/workstation-stability/profile.cjs');
 const repairChat = require('../extensions/workstation-stability/repair-chat.cjs');
 const calm = require('../extensions/calm-typescript/extension.cjs');
@@ -177,75 +176,6 @@ test('workbench-ui addon skips unfocused polls, backs off when idle, and wakes o
   visible = 'hidden';
   for (let i = 0; i < 20; i++) { intervalFn(); await Promise.resolve(); await Promise.resolve(); }
   assert.equal(fetchCount, beforeHidden, 'hidden window performs zero fetches');
-});
-
-test('jelly-patch blink addon caches DOM nodes, deduplicates opacity writes, and pauses RAF while hidden', t => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'workstation-jelly-'));
-  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
-  const scriptFile = path.join(tmp, 'jelly-cursor.js');
-  fs.writeFileSync(scriptFile, '// jelly base\n');
-  assert.equal(jellyPatch.ensureBlink(scriptFile, 0.35), true);
-  const full = fs.readFileSync(scriptFile, 'utf8');
-  const addon = full.slice(full.indexOf('/* workstation-blink:start */'));
-
-  let opacityReads = '1';
-  let opacityWrites = 0;
-  let queryCalls = 0;
-  let visible = 'visible';
-  let nextFrame = null;
-  const listeners = new Map();
-
-  const overlay = {
-    isConnected: true,
-    style: {
-      _opacity: '',
-      get opacity() { return this._opacity; },
-      set opacity(val) { opacityWrites++; this._opacity = val; },
-    },
-  };
-  const layer = { isConnected: true };
-  const doc = {
-    head: { appendChild() {} },
-    createElement() { return { textContent: '' }; },
-    querySelector(sel) {
-      queryCalls++;
-      return sel === '.jelly-cursor-layer' ? overlay : layer;
-    },
-    addEventListener(type, fn) { listeners.set(type, fn); },
-    get visibilityState() { return visible; },
-  };
-  const ctx = vm.createContext({
-    document: doc,
-    getComputedStyle() { return { opacity: opacityReads }; },
-    requestAnimationFrame(fn) { nextFrame = fn; return 1; },
-  });
-  vm.runInContext(addon, ctx);
-
-  // Run 50 frames with steady opacity '1'
-  for (let i = 0; i < 50; i++) {
-    const fn = nextFrame;
-    nextFrame = null;
-    assert.ok(fn, 'RAF scheduled while visible');
-    fn();
-  }
-  assert.equal(opacityWrites, 1, 'identical opacity is written only once across 50 steady frames');
-  assert.equal(queryCalls, 2, 'overlay and layer are queried only once and cached across 50 frames');
-
-  // Hide document -> RAF loop stops
-  visible = 'hidden';
-  const hiddenTick = nextFrame;
-  nextFrame = null;
-  hiddenTick();
-  assert.equal(nextFrame, null, 'RAF loop pauses completely when document is hidden');
-
-  // Become visible again -> visibilitychange restarts RAF
-  visible = 'visible';
-  opacityReads = '0.2';
-  listeners.get('visibilitychange')();
-  assert.ok(nextFrame, 'visibilitychange resumes RAF loop');
-  nextFrame();
-  assert.equal(overlay.style.opacity, '0.35', 'minimum alpha clamp still works after resume');
-  assert.equal(opacityWrites, 2, 'only one new write when opacity actually changes');
 });
 
 test('watchEditorProfile ignores unrelated config changes and reacts to managed keys', async t => {

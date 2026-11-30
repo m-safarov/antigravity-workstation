@@ -473,13 +473,15 @@ test('Doctor reports an inventory failure without declaring every extension miss
   assert.equal(fixture.attempts(), 3);
 });
 
-test('Doctor treats Jelly Cursor as required: a missing package fails, the pinned package passes', t => {
+test('Doctor treats a catalog local VSIX as required: a missing package fails, the pinned package passes', t => {
   const catalog = JSON.parse(fs.readFileSync(path.join(root, 'config/extensions.json'), 'utf8'));
   const listed = ids => ids.map(ext => `${ext.id}@${ext.version || '9.0.0'}`).join('\n');
-  const missing = inventoryCli(t, [{ output: listed(catalog.filter(ext => ext.id !== 'iranon.jelly-cursor')), status: 0 }]);
+  const aster = catalog.find(ext => ext.id === 'workstation.aster-appearance');
+  const missing = inventoryCli(t, [{ output: listed(catalog.filter(ext => ext.id !== aster.id)), status: 0 }]);
   const absent = runDoctor({ customRoots: { userProfile: path.join(missing.base, 'profile'), cliPath: missing.cli }, log() {} })
     .checks.filter(check => check.category === 'Extensions');
-  assert.equal(absent.find(check => check.name === 'iranon.jelly-cursor@0.0.8').status, 'fail');
+  assert.equal(absent.find(check => check.name === aster.id + '@' + aster.version).status, 'fail');
+  assert.equal(absent.some(check => check.name.startsWith('iranon.jelly-cursor')), false, 'retired Jelly Cursor is no longer checked');
   const present = inventoryCli(t, [{ output: listed(catalog), status: 0 }]);
   const checks = runDoctor({ customRoots: { userProfile: path.join(present.base, 'profile'), cliPath: present.cli }, log() {} })
     .checks.filter(check => check.category === 'Extensions');

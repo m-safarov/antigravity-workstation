@@ -15,7 +15,7 @@ function put(file, text) {
 }
 const read = file => JSON.parse(fs.readFileSync(file, 'utf8'));
 
-function fixture(t, version = '2.6.0') {
+function fixture(t, version = '2.9.0') {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'workstation-macos-'));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   const app = path.join(home, 'Applications', 'Antigravity.app');
@@ -128,7 +128,7 @@ test('macOS mode 1 moves everything Antigravity keeps into one backup and instal
 test('macOS setup accepts future IDE versions with honest untested tier and enforces strictVersion when explicitly requested', t => {
   const { home, app, user } = fixture(t, '3.0.0');
   const before = fs.readFileSync(path.join(user, 'settings.json'), 'utf8');
-  assert.throws(() => run({ ...options(home, app, '1'), strictVersion: true }), /Antigravity 2\.9\.0 or 2\.8\.0 or 2\.7\.0 or 2\.6\.0 is required; this app is 3\.0\.0\. Nothing was changed/);
+  assert.throws(() => run({ ...options(home, app, '1'), strictVersion: true }), /Antigravity 2\.9\.0 or 2\.8\.0 is required; this app is 3\.0\.0\. Nothing was changed/);
   assert.equal(fs.readFileSync(path.join(user, 'settings.json'), 'utf8'), before);
   assert.ok(fs.existsSync(path.join(home, '.gemini', 'antigravity', 'conversations', 'chat.pb')));
   const accepted = run(options(home, app, '2'));
@@ -136,11 +136,11 @@ test('macOS setup accepts future IDE versions with honest untested tier and enfo
   assert.equal(accepted.ideVersionTier, 'untested');
 });
 
-test('macOS setup accepts Antigravity IDE 2.9.0, 2.8.0 and 2.7.0 as tested like 2.6.0', t => {
-  for (const version of ['2.9.0', '2.8.0', '2.7.0']) {
+test('macOS setup treats Antigravity IDE 2.9.0 and 2.8.0 as tested and 2.7.0/2.6.0 as untested', t => {
+  for (const [version, tier] of [['2.9.0', 'tested'], ['2.8.0', 'tested'], ['2.7.0', 'untested'], ['2.6.0', 'untested']]) {
     const { home, app } = fixture(t, version);
     const result = run(options(home, app, '2'));
     assert.equal(result.ideVersion, version);
-    assert.equal(result.ideVersionTier, 'tested');
+    assert.equal(result.ideVersionTier, tier, version);
   }
 });

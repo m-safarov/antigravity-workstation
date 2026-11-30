@@ -29,7 +29,7 @@ async function capture(name, target = 'editor', extra = {}) {
         const relative = path.relative(extension.extensionPath, main);
         if (relative.startsWith('..') || path.isAbsolute(relative)) throw new Error('Unexpected installed extension entry path');
         const logic = {};
-        for (const file of [relative, ...(id === 'workstation.stability-helper' ? ['profile.cjs', 'gallery-updates.cjs'] : [])])
+        for (const file of [relative, ...(id === 'workstation.stability-helper' ? ['profile.cjs', 'workbench-ui.cjs'] : [])])
           logic[file] = crypto.createHash('sha256').update(fs.readFileSync(path.join(extension.extensionPath, file))).digest('hex');
         return [id, { version: extension.packageJSON.version, logic }];
       })), ...extra });

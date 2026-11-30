@@ -9,7 +9,7 @@ const require = createRequire(import.meta.url);
 const { inspectNativeCompatibility, validateNative, validateCatalog, loadCatalog, NATIVE_MAIN_SHA256, SUPPORTED_IDE_VERSION, SUPPORTED_IDE_VERSIONS, installationArchitecture, isSupportedMainSha256 } = require('../lib/native-compatibility');
 const root = path.resolve(import.meta.dirname, '..');
 
-function fixture(t, product = { ideVersion: '2.6.0' }, main = 'not the official Antigravity bundle') {
+function fixture(t, product = { ideVersion: '2.9.0' }, main = 'not the official Antigravity bundle') {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'workstation compatibility '));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   const env = { ideRoot: path.join(home, 'IDE') };
@@ -23,7 +23,7 @@ function fixture(t, product = { ideVersion: '2.6.0' }, main = 'not the official 
 test('The compatibility catalog pins the existing audited bundle, official source and actual native schema', () => {
   const catalog = loadCatalog({ repoRoot: root });
   assert.equal(catalog.format, 1);
-  assert.equal(catalog.builds.length, 8);
+  assert.equal(catalog.builds.length, 4);
   const build290 = catalog.builds.find(b => b.ideVersion === '2.9.0' && b.architecture === 'x64');
   assert.ok(build290);
   assert.equal(build290.mainSha256, 'a1a3ac642d3f01d2695280b8867fb8ce29f1212a6f51da120650d388dd3df437');
@@ -38,19 +38,12 @@ test('The compatibility catalog pins the existing audited bundle, official sourc
   assert.equal(build280.adapterId, 'uss-int32-agent-tab-v1');
   assert.equal(build280.schema.sha256, 'b70f135c55d53617098087edd2da6ae2cbf306b923c8a699b0ee36b4a76c5149');
 
-  const build = catalog.builds.find(b => b.ideVersion === '2.6.0');
-  assert.equal(build.ideVersion, '2.6.0');
-  assert.equal(build.mainSha256, NATIVE_MAIN_SHA256);
-  assert.equal(build.platform, 'win32');
-  assert.equal(build.adapterId, 'uss-int32-agent-tab-v1');
-  assert.match(build.source.installerUrl, /^https:\/\/dl\.google\.com\/edgedl\//);
-  assert.equal(build.schema.sha256, 'b70f135c55d53617098087edd2da6ae2cbf306b923c8a699b0ee36b4a76c5149');
-
-  const build260 = catalog.builds.find(b => b.ideVersion === '2.6.0' && b.architecture === 'x64');
-  assert.ok(build260);
-  assert.equal(build260.mainSha256, '2a0e8928e47f354324a1622ae114a77839bbc2c1e22c77ca2917df5a6c19e5c5');
-  assert.equal(build260.adapterId, 'uss-int32-agent-tab-v1');
-  assert.equal(build260.schema.sha256, 'b70f135c55d53617098087edd2da6ae2cbf306b923c8a699b0ee36b4a76c5149');
+  assert.equal(NATIVE_MAIN_SHA256, build290.mainSha256, 'the recommended 2.9.0 bundle is the fallback when the catalog cannot be read');
+  for (const entry of catalog.builds) {
+    assert.equal(entry.platform, 'win32');
+    assert.match(entry.source.installerUrl, /^https:\/\/dl\.google\.com\/edgedl\//);
+  }
+  assert.equal(catalog.builds.some(b => ['2.7.0', '2.6.0'].includes(b.ideVersion)), false, 'IDE 2.7.0 and 2.6.0 are no longer audited');
 });
 
 test('A detached worker can load its copied catalog without a surviving source checkout', t => {
@@ -76,7 +69,7 @@ test('Missing installations and explicitly unsupported platforms are read-only s
 
 test('Malformed metadata is reported without throwing or leaking its contents', t => {
   const f = fixture(t);
-  for (const value of ['{PRIVATE-BROKEN-JSON', '[]', 'null', '{"ideVersion":"PRIVATE-INVALID"}', '{"ideVersion":"2.6.0","nameShort":"Another IDE"}']) {
+  for (const value of ['{PRIVATE-BROKEN-JSON', '[]', 'null', '{"ideVersion":"PRIVATE-INVALID"}', '{"ideVersion":"2.9.0","nameShort":"Another IDE"}']) {
     fs.writeFileSync(path.join(f.app, 'product.json'), value);
     const result = inspectNativeCompatibility(f.env);
     assert.equal(result.supported, false); assert.equal(result.reasonCode, 'INVALID_PRODUCT_METADATA');
@@ -86,14 +79,14 @@ test('Malformed metadata is reported without throwing or leaking its contents', 
 });
 
 test('A version number, fabricated marker or modified main.js never suffices for compatibility', t => {
-  const f = fixture(t, { ideVersion: '2.6.0' }, '// WORKSTATION_ANTIGRAVITY_2_6_0');
+  const f = fixture(t, { ideVersion: '2.9.0' }, '// WORKSTATION_ANTIGRAVITY_2_9_0');
   const result = inspectNativeCompatibility(f.env);
   assert.equal(result.supported, false); assert.equal(result.reasonCode, 'BUNDLE_HASH_MISMATCH');
   assert.equal(result.installedVersion, null);
-  assert.equal(result.reportedProductVersion, '2.6.0');
-  assert.equal(result.mainSha256, crypto.createHash('sha256').update('// WORKSTATION_ANTIGRAVITY_2_6_0').digest('hex'));
+  assert.equal(result.reportedProductVersion, '2.9.0');
+  assert.equal(result.mainSha256, crypto.createHash('sha256').update('// WORKSTATION_ANTIGRAVITY_2_9_0').digest('hex'));
   assert.match(validateNative(f.env), /Unaudited/);
-  fs.writeFileSync(path.join(f.app, 'product.json'), '{"ideVersion":"2.6.1"}');
+  fs.writeFileSync(path.join(f.app, 'product.json'), '{"ideVersion":"2.9.1"}');
   const next = inspectNativeCompatibility(f.env);
   assert.equal(next.reasonCode, 'UNSUPPORTED_VERSION'); assert.equal(next.adapterId, null);
 });
@@ -183,11 +176,11 @@ test('Locally installed audited Antigravity IDE bundle validates against the com
   assert.equal(result.adapterId, entry.adapterId);
 });
 
-test('Audited catalog pins 2.9.0, 2.8.0, 2.7.0 and 2.6.0; unlisted versions without matching schema fail with an install hint while schema-verified future versions are supported', t => {
+test('Audited catalog pins 2.9.0 and 2.8.0; unlisted versions without matching schema fail with an install hint while schema-verified future versions are supported', t => {
   const catalog = loadCatalog({ repoRoot: root });
-  assert.deepEqual(SUPPORTED_IDE_VERSIONS, ['2.9.0', '2.8.0', '2.7.0', '2.6.0']);
+  assert.deepEqual(SUPPORTED_IDE_VERSIONS, ['2.9.0', '2.8.0']);
   assert.equal(SUPPORTED_IDE_VERSION, '2.9.0');
-  assert.deepEqual([...new Set(catalog.builds.map(build => build.ideVersion))].sort(), ['2.6.0', '2.7.0', '2.8.0', '2.9.0']);
+  assert.deepEqual([...new Set(catalog.builds.map(build => build.ideVersion))].sort(), ['2.8.0', '2.9.0']);
   for (const version of SUPPORTED_IDE_VERSIONS) {
     for (const architecture of ['x64', 'arm64']) {
       const build = catalog.builds.find(b => b.ideVersion === version && b.architecture === architecture);
@@ -198,10 +191,10 @@ test('Audited catalog pins 2.9.0, 2.8.0, 2.7.0 and 2.6.0; unlisted versions with
     // A known version with unaudited bytes is a hash mismatch, not an unsupported version.
     assert.equal(inspectNativeCompatibility(fixture(t, { ideVersion: version }).env, { architecture: 'x64' }).reasonCode, 'BUNDLE_HASH_MISMATCH');
   }
-  for (const version of ['2.5.5', '2.5.2', '2.1.1', '2.6.6', '2.10.0', '3.0.0']) {
+  for (const version of ['2.7.0', '2.6.0', '2.5.5', '2.5.2', '2.1.1', '2.6.6', '2.10.0', '3.0.0']) {
     const result = inspectNativeCompatibility(fixture(t, { ideVersion: version }).env, { architecture: 'x64' });
     assert.equal(result.reasonCode, 'UNSUPPORTED_VERSION');
-    assert.match(result.reason, /install Antigravity IDE 2\.9\.0 or 2\.8\.0 or 2\.7\.0 or 2\.6\.0/);
+    assert.match(result.reason, /install Antigravity IDE 2\.9\.0 or 2\.8\.0/);
   }
   assert.throws(() => validateCatalog({ format: 1, builds: [{ ...catalog.builds[0], ideVersion: '2.10.0' }] }), /Invalid native compatibility catalog entry/);
 
