@@ -172,7 +172,6 @@ function run(options = {}) {
   const setupSettings = JSON.parse(fs.readFileSync(path.join(repo, 'config', 'settings.json'), 'utf8'));
   for (const key of [...WINDOWS_ONLY, ...AUTO_APPROVE_ONLY]) delete setupSettings[key];
   setupSettings['typescript.tsserver.maxTsServerMemory'] = typeScriptMemoryLimit(options.totalMemoryBytes || os.totalmem());
-  setupSettings['jellyCursor.workbenchHtmlPath'] = paths.workbench;
   const currentSettings = mode === '1' ? {} : readJson(paths.settingsJson, {});
   const editorProfile = path.join(paths.configDir, 'workstation-setup', 'editor-profile.json');
   const migration = migrateAppearance(currentSettings, readJson(editorProfile, null));

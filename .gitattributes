@@ -21,6 +21,10 @@ resources/mcp-runtime/** -text -whitespace
 /extensions/aster-appearance/fonts/recmono export-ignore
 /extensions/aster-appearance/fonts/victormono export-ignore
 /scripts/aster-color-registry.json export-ignore
+/scripts/build-aster.cjs export-ignore
+/scripts/build-aster-icon.cjs export-ignore
+/scripts/package-aster.cjs export-ignore
+/scripts/package-git-panel.cjs export-ignore
 /scripts/build-aster-guide.cjs export-ignore
 /scripts/fetch-aster-fonts.cjs export-ignore
 /scripts/inspect-aster-font.py export-ignore

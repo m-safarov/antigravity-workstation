@@ -24,6 +24,8 @@ param(
     [ValidatePattern('^$|^[0-9a-f]{40}$')][string]$PinnedCommit = '',
     [string]$ResultFile = '',
     [string]$RepoUrl = '',
+    # An AI agent that checks the result against the downloaded copy keeps it and deletes it itself afterwards.
+    [switch]$KeepDownload,
     [switch]$Reentry
 )
 
@@ -552,6 +554,10 @@ function Test-ReadyToRun {
         Write-Line '  Antigravity IDE was stopped; agent permissions are applied the next time it is closed normally.' 'Yellow'
         return $true
     }
+    foreach ($process in @(Get-IdeProcesses)) {
+        $file = if ($process.Path) { $process.Path } else { '(path not available)' }
+        Write-Line ('    {0}  PID {1}  {2}' -f $process.ProcessName, $process.Id, $file) 'Yellow'
+    }
     Write-Box @('PAUSED: Antigravity IDE is still running and could not be closed. Nothing was changed.',
         'Close EVERY Antigravity window (check the tray), then paste the SAME command again.') 'Yellow'
     return $false
@@ -635,7 +641,7 @@ function Test-Ide {
     if ($tier -eq 'tested') {
         Write-Ok "Antigravity IDE $($ide.Version) (tested): $($ide.Root)"
     } elseif ($tier -eq 'recognized') {
-        Write-Line "        NOTE  Antigravity IDE $($ide.Version) (recognized older version): $($ide.Root) - automatic schema/portable compatibility enabled." 'Yellow'
+        Write-Line "        NOTE  Antigravity IDE $($ide.Version) (recognized older version): $($ide.Root) - automatic schema/portable compatibility enabled. Update to $IdeVersion when you can: $download" 'Yellow'
     } else {
         Write-Line "        NOTE  Antigravity IDE $($ide.Version) (newer/unlisted version): $($ide.Root) - checking embedded native schema; falling back to full portable profile if schema changed." 'Yellow'
     }
@@ -939,8 +945,9 @@ function Connect-GitHubOnce {
     # Git, the GitHub panel and the GitHub MCP then commit, push and open pull requests as this account.
     $gh = Find-GitHubCli
     if ($gh) {
-        $status = Invoke-NativeStdout $gh @('auth', 'status', '-h', 'github.com')
-        if ($status.Code -eq 0) {
+        # `gh api user` asks only the account gh uses now: another, stale account on the same host never
+        # forces a new sign-in (`gh auth status` fails for any of them). One retry covers a network blip.
+        foreach ($attempt in 1, 2) {
             $existing = Parse-GitHubIdentityJson (Invoke-NativeStdout $gh @('api', 'user')).Text
             if ($existing) {
                 $null = Invoke-Native $gh @('auth', 'setup-git')
@@ -948,6 +955,7 @@ function Connect-GitHubOnce {
                 Write-Ok "GitHub connected: $($saved.login) <$($saved.email)> (Windows Credential Manager)"
                 return $saved
             }
+            if ($attempt -eq 1) { Start-Sleep -Seconds 2 }
         }
     } else {
         Write-Line '  Installing the official GitHub CLI (GitHub.cli) with winget...' 'Cyan'
@@ -1320,7 +1328,9 @@ function Invoke-Bootstrap {
         if ($savedRepo) { Write-Ok "Saved GitHub repo for 1-click connect in the GitHub panel: $($savedRepo.slug)" }
         else { Write-Line '  Skipped invalid -RepoUrl value (expected https://github.com/owner/repo or owner/repo without tokens).' 'Yellow' }
     }
-    $freed = Remove-DownloadedSetup $base
+    $freed = ''
+    if ($KeepDownload) { Write-Line "  Downloaded setup kept for the checks (-KeepDownload): $base" }
+    else { $freed = Remove-DownloadedSetup $base }
 
     $elapsedTotal = Format-Duration $script:totalWatch.Elapsed.TotalSeconds
     $extraNotes = @()
@@ -1366,7 +1376,7 @@ try {
 if ($ResultFile -and -not $delegated) {
     $state = switch ($code) { 0 { if ($DryRun) { 'dry-run' } else { 'stages-complete' } } 2 { 'repair-pending' } 3 { 'paused' } 4 { 'ide-not-ready' } default { 'failed' } }
     $summary = [ordered]@{ schema = 1; exitCode = $code; state = $state; stage = $stage; reason = ([string]$reason).Substring(0, [Math]::Min(8000, ([string]$reason).Length))
-        diagnosticsDirectory = [string]$logs; repairTextFile = [string]$repairFile; resetBackup = [string]$resetBackup }
+        diagnosticsDirectory = $(if ($logs -and (Test-Path -LiteralPath $logs)) { [string]$logs } else { '' }); repairTextFile = [string]$repairFile; resetBackup = [string]$resetBackup }
     try { [IO.File]::WriteAllText($ResultFile, ($summary | ConvertTo-Json -Compress), $utf8) } catch { Write-Line "  Could not save the launcher result: $($_.Exception.Message)" }
 }
 exit $code

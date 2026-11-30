@@ -868,10 +868,35 @@ test('1-time official GitHub connect: bootstrap identity parser/saver, full-rese
   assert.match(globalCfgText, /name = m-safarov/);
   assert.match(globalCfgText, /email = 12345678\+m-safarov@users\.noreply\.github\.com/);
   const bootstrapAuthSrc = fs.readFileSync(path.join(repoRoot, 'scripts/bootstrap.ps1'), 'utf8');
-  assert.match(bootstrapAuthSrc, /\[1\] Keep \$\(\$existing\.login\)/, 'existing gh account must explicitly ask Keep vs Switch');
-  assert.match(bootstrapAuthSrc, /\[2\] Switch \/ connect ANOTHER GitHub account in browser \(https:\/\/github\.com\/login\/device\)/);
-  assert.match(bootstrapAuthSrc, /--clipboard/);
+  // Setup 3.19 asks nothing in the terminal: an account GitHub CLI already holds stays connected, and
+  // without one the official browser sign-in opens once with the code in the clipboard.
+  assert.doesNotMatch(bootstrapAuthSrc, /Read-Host/, 'bootstrap.ps1 asks no question in the terminal');
+  const connectSrc = bootstrapAuthSrc.slice(bootstrapAuthSrc.indexOf('function Connect-GitHubOnce'), bootstrapAuthSrc.indexOf('function Sync-Source'));
+  assert.match(connectSrc, /GH_PROMPT_DISABLED/, 'gh itself must not ask questions either');
+  assert.match(connectSrc, /auth login -h github\.com -p https -w --clipboard/);
   assert.doesNotMatch(bootstrapAuthSrc, /https:\/\/github\.com\?tab=repositories/, 'repos link must point to user repos or settings/repositories');
+  const connectProbe = `
+    $ErrorActionPreference = 'Stop'
+    $tokens = $null; $errors = $null
+    $ast = [Management.Automation.Language.Parser]::ParseFile('${path.join(repoRoot, 'scripts/bootstrap.ps1').replaceAll("'", "''")}', [ref]$tokens, [ref]$errors)
+    $names = @('Connect-GitHubOnce', 'Parse-GitHubIdentityJson')
+    foreach ($f in @($ast.EndBlock.Statements | Where-Object { $_ -is [Management.Automation.Language.FunctionDefinitionAst] -and $names -contains $_.Name })) { . ([scriptblock]::Create($f.Extent.Text)) }
+    $global:asked = 0; $global:calls = New-Object Collections.Generic.List[string]
+    function Read-Host { param([string]$Prompt) $global:asked++; '2' }
+    function Find-GitHubCli { 'gh-fixture' }
+    function Invoke-NativeStdout([string]$File, [string[]]$Arguments) { $global:calls.Add($Arguments -join ' '); [pscustomobject]@{ Code = 0; Text = $(if ($Arguments[0] -eq 'api') { '{"login":"m-safarov","id":12345678}' } else { '' }) } }
+    function Invoke-Native([string]$File, [string[]]$Arguments) { $global:calls.Add($Arguments -join ' '); [pscustomobject]@{ Code = 0; Text = '' } }
+    function Save-GitHubAccount([pscustomobject]$Identity, [string]$GitExe = '') { $Identity }
+    function Start-Process { throw 'an account that is already connected needs no browser' }
+    function Write-Line { param([string]$Text, [string]$Color) }
+    function Write-Ok([string]$Text) { }
+    $connected = Connect-GitHubOnce
+    [ordered]@{ login = $connected.login; asked = $global:asked; calls = @($global:calls) } | ConvertTo-Json -Compress
+  `;
+  const connectOut = JSON.parse(execFileSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', connectProbe], { encoding: 'utf8' }).trim());
+  assert.equal(connectOut.login, 'm-safarov', 'the account gh already holds stays connected');
+  assert.equal(connectOut.asked, 0, 'connecting GitHub asks nothing');
+  assert.deepEqual(connectOut.calls, ['api user', 'auth setup-git'], 'no new browser sign-in for a connected account');
 
   // 2. full-reset preserves github-account.json across Command 1
   const resetEnv = getEnvironmentPaths({ userProfile: fakeHome, appData: path.join(fakeHome, 'AppData', 'Roaming'), localAppData: path.join(fakeHome, 'AppData', 'Local') });

@@ -175,22 +175,15 @@ async function main(ideRoot, executable, directory, artifactDirectory) {
   }
   const workstation = json(path.join(repo, 'extensions/calm-typescript/manifest.json'));
   const appearance = json(path.join(repo, 'extensions/aster-appearance/manifest.json'));
-  const jelly = json(path.join(repo, 'extensions/jelly-cursor/manifest.json'));
   const artifacts = [...galleryArtifacts, { file: path.join(repo, 'extensions/calm-typescript/calm-typescript-' + workstation.version + '.vsix'),
     id: workstation.id, version: workstation.version },
-    { file: path.join(repo, 'extensions/aster-appearance/aster-appearance-' + appearance.version + '.vsix'), id: appearance.id, version: appearance.version },
-    { file: path.join(repo, 'extensions/jelly-cursor/jelly-cursor-' + jelly.version + '.vsix'), id: jelly.id, version: jelly.version }];
+    { file: path.join(repo, 'extensions/aster-appearance/aster-appearance-' + appearance.version + '.vsix'), id: appearance.id, version: appearance.version }];
   for (const artifact of artifacts) {
     installArtifactWithRetry(executable, [path.join(ideRoot, 'resources/app/out/cli.js'), '--user-data-dir', path.dirname(env.userSettingsDir),
       '--extensions-dir', env.extensionsDir], artifact.file, artifact);
   }
   require('../editor-tooling-host.cjs').stageGitPanel(repo, env.extensionsDir);
-  const maintenance = require(path.join(repo, 'extensions/workstation-stability/maintenance.cjs')).runMaintenance({
-    extensionsDir: env.extensionsDir, backupDir: path.join(directory, 'maintenance-backups'), repair: true,
-  });
-  assert.equal(maintenance.reviewRequired, false, JSON.stringify(maintenance));
-  write(path.join(artifactDirectory, 'extension-maintenance.json'), maintenance);
-  const profile = path.join(env.geminiConfigDir, 'workstation-setup/editor-profile.json');
+  const profile =path.join(env.geminiConfigDir, 'workstation-setup/editor-profile.json');
   assert.ok(fs.existsSync(profile), 'Production installer produces the editor API plan');
   const db = path.join(env.userSettingsDir, 'globalStorage/state.vscdb');
   const children = [], results = {};

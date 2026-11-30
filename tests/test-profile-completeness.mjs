@@ -47,10 +47,12 @@ test('Full isolated install reconciles single-source-of-truth inventory across i
     installed.inventory.expected,
     'Inventory totals must reconcile exactly',
   );
-  // 5 bundled local VSIX extensions must all be verified even in isolated mode.
-  assert.equal(installed.inventory.byCategory.extensions.verified, 5);
-  assert.equal(installed.inventory.byCategory.extensions.intentionallyExcluded, 21);
-  assert.equal(installed.inventory.byCategory.extensions.expected, 26);
+  // 4 bundled local VSIX extensions must all be verified even in isolated mode;
+  // the 17 gallery extensions are skipped there (setup 3.19 retired Jelly Cursor,
+  // Oxc, Path/npm Intellisense and Import Cost).
+  assert.equal(installed.inventory.byCategory.extensions.verified, 4);
+  assert.equal(installed.inventory.byCategory.extensions.intentionallyExcluded, 17);
+  assert.equal(installed.inventory.byCategory.extensions.expected, 21);
 
   // Doctor uses the exact same single source of truth.
   const doctorOk = runDoctor({ customRoots, log() {} });

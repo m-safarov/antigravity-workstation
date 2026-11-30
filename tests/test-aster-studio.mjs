@@ -256,7 +256,7 @@ test('every font previews its configured ligatures and Cancel restores the appli
 // The extension with a fake IDE: the studio page is written once; every later
 // change arrives as a state message. `hold` delays every settings write until released.
 function host(values = {}, service = {}, options = {}) {
-  const commands = new Map(), posted = [], writes = [], notices = [], counts = { inspect: 0, getConfiguration: 0 };
+  const commands = new Map(), posted = [], writes = [], notices = [], counts = { inspect: 0, getConfiguration: 0 }, configListeners = [];
   let receive, html = [];
   const webview = { cspSource: 'csp', asWebviewUri: uri => uri, postMessage: async value => { posted.push(value); return true; },
     onDidReceiveMessage: callback => { receive = callback; return { dispose() {} }; } };
@@ -266,7 +266,7 @@ function host(values = {}, service = {}, options = {}) {
       createWebviewPanel: () => ({ webview, onDidDispose: () => ({ dispose() {} }), reveal() {}, dispose() {} }),
       showErrorMessage: message => assert.fail(message), showInformationMessage: message => notices.push(message) },
     commands: { registerCommand: (name, callback) => { commands.set(name, callback); return { dispose() {} }; } },
-    workspace: { onDidChangeConfiguration: () => ({ dispose() {} }), getConfiguration: () => { counts.getConfiguration++; return { get: key => values[key],
+    workspace: { onDidChangeConfiguration: listener => { configListeners.push(listener); return { dispose() {} }; }, getConfiguration: () => { counts.getConfiguration++; return { get: key => values[key],
       inspect: key => { counts.inspect++; return { globalValue: values[key] }; },
       update: async (key, value) => { writes.push(key); await options.hold?.(key, value); values[key] = structuredClone(value); } }; } } };
   const fontService = { installed: async () => Object.fromEntries(fonts.map(font => [font.id, true])), recorded: () => [], ensureBundled: async () => ({ added: [], failed: [] }), ...service };
@@ -275,7 +275,13 @@ function host(values = {}, service = {}, options = {}) {
     : name === './profiles.cjs' ? { ensureAllProfiles: async () => ({ status: 'application-scoped' }) } : nativeRequire(name);
   vm.runInNewContext(fs.readFileSync(path.join(source, 'extension.cjs'), 'utf8'), { module, exports: module.exports, require: loader, setTimeout, clearTimeout, console });
   const context = { extensionPath: source, subscriptions: [], globalStorageUri: { fsPath: os.tmpdir() }, globalState: { get: () => undefined, update: async () => {} } };
-  return { module, context, commands, posted, writes, values, notices, counts, settle, html, receive: message => receive(message) };
+  // A setting changed outside Aster (the IDE's own theme picker, settings.json): the watcher
+  // collects events for 150 ms before it acts.
+  const change = async (...keys) => {
+    for (const listener of configListeners) listener({ affectsConfiguration: key => keys.includes(key) });
+    await new Promise(resolve => setTimeout(resolve, 200)); await settle();
+  };
+  return { module, context, commands, posted, writes, values, notices, counts, settle, html, change, receive: message => receive(message) };
 }
 async function openedHost(values, service, options) {
   const ide = host(values, service, options);
@@ -336,6 +342,18 @@ test('an IDE theme writes its readable comment rules and the theme once, then no
   assert.deepEqual(ide.writes.slice(-2), ['workbench.colorTheme', 'asterAppearance.theme'], 'its readable rules are already there');
   ide.receive({ type: 'apply-theme', value: 'No Such Theme' }); await settle();
   assert.match(ide.posted.at(-1).error, /^Тема не применена: Темы «No Such Theme» нет в галерее\.$/);
+});
+
+test('a theme chosen in the IDE picker is followed: an IDE theme clears the recorded palette, so the next start keeps it', async () => {
+  const ide = await openedHost({ 'workbench.colorTheme': 'Aster Dracula', 'asterAppearance.theme': 'Dracula' });
+  ide.values['workbench.colorTheme'] = 'Visual Studio Dark';
+  await ide.change('workbench.colorTheme');
+  assert.equal(ide.values['asterAppearance.theme'], '', 'the palette of the theme the user left is no longer recorded');
+  const next = await openedHost({ ...ide.values });
+  assert.equal(next.values['workbench.colorTheme'], 'Visual Studio Dark', 'the next start keeps the IDE theme the user chose');
+  next.values['workbench.colorTheme'] = 'Aster Noctis';
+  await next.change('workbench.colorTheme');
+  assert.equal(next.values['asterAppearance.theme'], 'Noctis', 'an Aster theme chosen in the same picker records its palette');
 });
 
 test('quick clicks coalesce: the theme being written finishes, then only the newest click is written', async () => {

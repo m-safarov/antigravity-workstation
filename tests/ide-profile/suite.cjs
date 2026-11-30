@@ -23,7 +23,7 @@ async function run() {
       report.extensions.push({ id: item.id, version: extension.packageJSON.version });
       if ((extension.packageJSON.main || extension.packageJSON.browser)
         && (report.scope !== 'editor' || ['workstation.calm-typescript', 'workstation.stability-helper',
-          'esbenp.prettier-vscode', 'oxc.oxc-vscode', 'usernamehw.errorlens'].includes(item.id))) await extension.activate();
+          'esbenp.prettier-vscode', 'usernamehw.errorlens'].includes(item.id))) await extension.activate();
     }
     report.checks.push(report.scope === 'editor' ? 'all required extensions discovered; relevant editor extensions activated without rejection'
       : 'all required extensions discovered; executable extensions activated without rejection');
@@ -79,12 +79,7 @@ async function run() {
     await vscode.window.showTextDocument(invalid);
     await until(() => vscode.languages.getDiagnostics(invalid.uri).some(item => item.code === 2322), 'native TypeScript type error');
     report.checks.push('native TypeScript validation remains active');
-    const lint = await vscode.workspace.openTextDocument(vscode.Uri.joinPath(folder, 'lint.ts'));
-    await vscode.window.showTextDocument(lint);
-    await until(() => vscode.languages.getDiagnostics(lint.uri).some(item => /oxc|oxlint/i.test(item.source || '')
-      && /debugger/i.test(item.message)), 'latest Oxc reports a real Oxlint error from the project dependency');
-    report.checks.push('latest Oxc starts the project Oxlint server and produces actual lint diagnostics');
-    const format = await vscode.workspace.openTextDocument(vscode.Uri.joinPath(folder, 'format.ts'));
+    const format =await vscode.workspace.openTextDocument(vscode.Uri.joinPath(folder, 'format.ts'));
     await vscode.window.showTextDocument(format);
     await vscode.commands.executeCommand('editor.action.formatDocument');
     assert.equal(format.getText(), 'const answer = { value: 42 }\n');

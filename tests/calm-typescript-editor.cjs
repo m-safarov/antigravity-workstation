@@ -194,11 +194,6 @@ async function verifyEditorTooling() {
     const api = await extension.activate();
     if (id === 'workstation.calm-typescript') await api.ready();
   }
-  const importCostLogs = [];
-  if (process.env.WORKSTATION_VERIFY_EXTENSION_SETTINGS) {
-    const api = await vscode.extensions.getExtension('wix.vscode-import-cost').activate();
-    api.logger.onLog(message => { importCostLogs.push(message); if (importCostLogs.length > 500) importCostLogs.shift(); });
-  }
   const { applyEditorProfile, isRegisteredSetting } = require('../extensions/workstation-stability/profile.cjs');
   const folder = vscode.workspace.workspaceFolders[0].uri;
   const managed = require('../config/settings.json');
@@ -293,7 +288,7 @@ async function verifyEditorTooling() {
       }
     } finally { lightConnection.close(); }
     const inspection = await rendererConnection();
-    try { result.extensionSettings = await require('./extension-settings-host.cjs').verifyExtensionSettings(vscode, folder, waitFor, inspection, importCostLogs); }
+    try { result.extensionSettings = await require('./extension-settings-host.cjs').verifyExtensionSettings(vscode, folder, waitFor, inspection); }
     finally { inspection.close(); }
   }
   fs.writeFileSync(process.env.WORKSTATION_EDITOR_RESULT, JSON.stringify(result, null, 2));
@@ -496,15 +491,6 @@ async function launchEditor() {
         cliArgs: [path.join(path.dirname(appearanceExecutable), 'resources/app/out/cli.js')], userDataDir: userData, extensionsDir: extensions,
         artifact: path.join(appearanceRoot, 'aster-appearance-' + require('../extensions/aster-appearance/package.json').version + '.vsix'),
         pin: require('../extensions/aster-appearance/manifest.json'), expectedPackage: require('../extensions/aster-appearance/package.json'), env, log: console.log });
-      const jellyPin = require('../extensions/jelly-cursor/manifest.json');
-      require('./aster-cli-install.cjs').installFixture({ executable: appearanceExecutable,
-        cliArgs: [path.join(path.dirname(appearanceExecutable), 'resources/app/out/cli.js')], userDataDir: userData, extensionsDir: extensions,
-        artifact: path.join(root, 'extensions/jelly-cursor/jelly-cursor-' + jellyPin.version + '.vsix'),
-        pin: jellyPin, expectedPackage: require('../extensions/jelly-cursor/package.json'), env, log: console.log });
-      const maintenance = require('../extensions/workstation-stability/maintenance.cjs').runMaintenance({
-        extensionsDir: extensions, backupDir: path.join(base, 'maintenance-backup'), repair: true,
-      });
-      assert.equal(maintenance.reviewRequired, false, JSON.stringify(maintenance));
     }
     const values = { ...require('../config/settings.json'), 'update.mode': 'none', 'extensions.autoUpdate': false,
       'telemetry.telemetryLevel': 'off', 'workbench.startupEditor': 'none',

@@ -240,6 +240,11 @@ test('a palette is applied as its own IDE theme: personal colours stay, Aster 1.
   assert.equal(migrated['workbench.colorTheme'],'Aster GitHub Light');
   assert.deepEqual(migrated['workbench.colorCustomizations'],{'[Visual Studio Dark]':{'editor.background':'#000001'}},'only the Aster-shaped block goes');
   assert.deepEqual(themes.migrateLegacy({'workbench.colorTheme':'Monokai','asterAppearance.theme':'GitHub Light'}),{},'a personal theme is left alone');
+  // A Visual Studio base without its recorded palette keeps its kind: light stays light.
+  assert.equal(themes.migrateLegacy({'workbench.colorTheme':'Visual Studio Light'})['workbench.colorTheme'],'Aster One Light');
+  assert.equal(themes.migrateLegacy({'workbench.colorTheme':'Visual Studio Dark'})['workbench.colorTheme'],'Aster One Dark Pro');
+  assert.equal(themes.migrateLegacy({'workbench.colorTheme':'Visual Studio Dark','asterAppearance.theme':'Latte Mist'})['workbench.colorTheme'],'Aster One Dark Pro','a light palette never replaces a dark base');
+  assert.equal(themes.migrateLegacy({'workbench.colorTheme':'Visual Studio Light','asterAppearance.theme':'Dracula'})['workbench.colorTheme'],'Aster One Light');
   // Brightness and contrast retune only code colours, in one block scoped to that theme, and stay readable.
   const dracula=themes.find('Dracula'),tuned=themes.themeChanges(read,dracula,{brightness:30,contrast:30});
   assert.equal(tuned['asterAppearance.brightness'],30);assert.equal(tuned['asterAppearance.contrast'],30);

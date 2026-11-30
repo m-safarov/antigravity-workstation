@@ -47,7 +47,7 @@ curl.exe -fsSL --retry 3 -H 'Cache-Control: no-cache' -o "$t\workstation-bootstr
 Remove-Item -LiteralPath "$t\workstation-result.json" -ErrorAction SilentlyContinue
 $mode = ''      # Команда 1: $mode = ' -CleanExtensions'
 $ideDir = ''    # IDE не в %LOCALAPPDATA%\Programs: $ideDir = '<IDE>'
-$launch = $(if ($ideDir) { "`$env:ANTIGRAVITY_INSTALL_DIR = '$ideDir'`r`n" } else { '' }) + "& powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$t\workstation-bootstrap.ps1`" -ResultFile `"$t\workstation-result.json`"$mode`r`nRead-Host 'Done. Press Enter to close this window'`r`n"
+$launch = $(if ($ideDir) { "`$env:ANTIGRAVITY_INSTALL_DIR = '$ideDir'`r`n" } else { '' }) + "& powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$t\workstation-bootstrap.ps1`" -ResultFile `"$t\workstation-result.json`" -KeepDownload$mode`r`nRead-Host 'Done. Press Enter to close this window'`r`n"
 [IO.File]::WriteAllText("$t\workstation-launch.ps1", $launch, (New-Object Text.UTF8Encoding $true))
 [IO.File]::WriteAllText("$t\workstation-launch.cmd", "@powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"%TEMP%\workstation-launch.ps1`"`r`n", (New-Object Text.ASCIIEncoding))
 explorer.exe "$t\workstation-launch.cmd"
@@ -67,7 +67,7 @@ explorer.exe "$t\workstation-launch.cmd"
 - Команда 1 уже сделала сброс (есть resetBackup), а ошибка позже — повторяй Командой 2.
 
 ШАГ 6. Первый запуск
-Обнови PATH сессии из Machine и User. <копия> = родитель diagnosticsDirectory + \source. Запусти IDE, попроси войти в аккаунт и оставить её открытой 2 минуты (Workstation Stability применяет профиль), затем закрыть и открыть ещё раз (включится аддон интерфейса).
+Обнови PATH сессии из Machine и User. <копия> = родитель diagnosticsDirectory + \source (её оставил ключ -KeepDownload; README-команды удаляют скачанные файлы сами). Запусти IDE, попроси войти в аккаунт и оставить её открытой 2 минуты (Workstation Stability применяет профиль), затем закрыть и открыть ещё раз (включится аддон интерфейса).
 
 ШАГ 7. Проверки (PASS / FAIL; FAIL — правило 3)
 Сначала: Get-ChildItem Env:VSCODE_* | Remove-Item; Remove-Item Env:TERM_PROGRAM -ErrorAction SilentlyContinue.
@@ -80,6 +80,7 @@ explorer.exe "$t\workstation-launch.cmd"
 7. Шрифт JetBrains Mono установлен (InstalledFontCollection).
 8. Workbench <IDE>\resources\app\out\vs\code\electron-browser\workbench\workbench.html содержит «workstation-ui:start» и НЕ содержит «jelly-cursor» (Jelly Cursor удалён в 3.19; его старый патч вызывал «установка повреждена»).
 9. Команда 1: в resetBackup есть manifest.json со "state": "complete".
+После проверок удали скачанные файлы установки: Remove-Item -LiteralPath (Split-Path <копия> -Parent) -Recurse -Force — только если имя этой папки «m-safarov-antigravity-workstation» (в ней source и logs; настройки, расширения и шрифты уже установлены и остаются).
 
 ШАГ 8. Аккаунт GitHub (1-разовый вход и переключение)
 Если установщик (bootstrap.ps1) уже подключил GitHub через официальный браузерный вход (`gh auth status` зелёный и `~/.gemini/config/workstation-setup/github-account.json` создан) или `git config --global user.name` и `user.email` уже заданы — ничего не спрашивай. Если нет — спроси имя и адрес GitHub вида `12345+login@users.noreply.github.com` со страницы `github.com/settings/emails` (не почту аккаунта Google: с ней GitHub показывает commit серым именем без профиля) и выполни:

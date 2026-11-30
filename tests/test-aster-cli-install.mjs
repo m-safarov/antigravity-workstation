@@ -28,3 +28,20 @@ test('Aster native fixture rejects a tampered VSIX before launching the CLI and 
   const f=fixture(t);fs.writeFileSync(f.options.artifact,'tampered');assert.throws(()=>installAsterFixture({...f.options,run(){assert.fail('Unverified VSIX executed');}}),/exact verified/);
   fs.writeFileSync(f.options.artifact,'verified fixture archive');f.write();fs.writeFileSync(path.join(f.extensionsDir,'extensions.json'),JSON.stringify([{identifier:{id:f.options.pin.id},version:'1.0.0',relativeLocation:'../foreign'}]));let calls=0;assert.throws(()=>installAsterFixture({...f.options,run(){calls++;return{status:0};}}),/after 3 installation attempts/);assert.equal(calls,3);
 });
+
+test('installedFolder returns the registered Aster folder that exists and refuses a stale or escaping registration', t => {
+  const { installedFolder } = require('../lib/appearance-extension');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'aster-installed-folder-')); t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const source = path.join(root, 'source'), extensionsDir = path.join(root, 'Extensions with spaces');
+  fs.mkdirSync(source, { recursive: true }); fs.mkdirSync(extensionsDir, { recursive: true });
+  fs.writeFileSync(path.join(source, 'package.json'), JSON.stringify({ version: '2.0.0' }));
+  const live = 'workstation.aster-appearance-2.0.0-universal';
+  fs.mkdirSync(path.join(extensionsDir, live)); fs.writeFileSync(path.join(extensionsDir, live, 'package.json'), '{}');
+  const index = entries => fs.writeFileSync(path.join(extensionsDir, 'extensions.json'), JSON.stringify(entries));
+  const entry = (location, version = '2.0.0') => ({ identifier: { id: 'workstation.aster-appearance' }, version, relativeLocation: location });
+  // A stale entry whose folder is gone comes first, as after an interrupted reinstall.
+  index([entry('workstation.aster-appearance-2.0.0'), entry(live)]);
+  assert.equal(installedFolder(extensionsDir, source), path.join(extensionsDir, live));
+  index([entry('workstation.aster-appearance-2.0.0'), entry('../outside'), entry(live, '1.10.2')]);
+  assert.throws(() => installedFolder(extensionsDir, source), /Aster Atelier 2\.0\.0 is not registered/);
+});

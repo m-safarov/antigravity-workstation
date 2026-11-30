@@ -53,10 +53,11 @@ async function run(){
     const background=theme=>'rgb('+[1,3,5].map(i=>parseInt(theme.colors['editor.background'].slice(i,i+2),16)).join(', ')+')';
     for(const item of palettes){
       const themeStarted=Date.now(),rgb=background(item);
-      // Recording a palette is enough: Aster itself writes its theme-scoped
-      // colors and selects the matching Default Modern base.
-      await config.update('workbench.colorTheme',themes.BASE[item.type],vscode.ConfigurationTarget.Global);
-      await config.update('asterAppearance.theme',item.name,vscode.ConfigurationTarget.Global);
+      // Both real ways to switch (Aster 2.0 themes are real IDE themes): the IDE's own
+      // theme picker writes workbench.colorTheme, and Aster Studio records the palette,
+      // after which Aster selects the matching "Aster <name>" theme itself.
+      if(palettes.indexOf(item)%2) await config.update('workbench.colorTheme',themes.themeId(item),vscode.ConfigurationTarget.Global);
+      else await config.update('asterAppearance.theme',item.name,vscode.ConfigurationTarget.Global);
       let actual;
       await waitFor(async()=>{actual=await connection.evaluate("getComputedStyle(document.querySelector('.monaco-editor')).backgroundColor");return actual===rgb;},'real renderer theme '+item.name,10000);
       const expectedComment='rgb('+[1,3,5].map(i=>parseInt(item.roles.comment.slice(i,i+2),16)).join(', ')+')';

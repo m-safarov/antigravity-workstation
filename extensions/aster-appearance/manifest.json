@@ -1,15 +1,15 @@
 {
   "id": "workstation.aster-appearance",
   "version": "2.0.0",
-  "vsixSha256": "a55f16d06f34e41747fe79afc0060235839fdb112072ac6b407e46520cff93ef",
+  "vsixSha256": "946fbc437eab5725373b51d76afaefc31973bdb06c1f08751af25eabb37b198d",
   "files": {
     "package.json": "eb8688489b3af14a0aa05e6cc065725d7554b832ff5188f734124e4e76ef4990",
     "package.nls.json": "866ac2e1aad1bb19e6afc8a5520563729f220546f1f5a667892cfc84ad672e0b",
     "package.nls.ru.json": "5ee56bfdbdf5def5b871b970eac57ec0baa1b592248c7a6f00d9bc43b23644e6",
-    "extension.cjs": "86750bde9e7418842349f7eb160a1938c7db1fb6cc3694913abd1678b5fc97da",
+    "extension.cjs": "4f4ccbd1803c92cea8ed1d6ba66654a494ec7368f7dc8570ea6a2abce547148d",
     "studio.cjs": "0b4e6693bdb8ba4cecb7d4bda4e2bfb0e7620b72b28181de928016f013572e02",
     "appearance.cjs": "af39bad87961632d53334605c8b7c0d75a1fbb98b46d70a8b6ef1c3a001c9241",
-    "themes.cjs": "efadd9677eeebbd628f84c9cc482dee8596cad83e0961ec4ead5d8a46652621e",
+    "themes.cjs": "56a9049d078f2fea602ce195e98e869db847240a89e2d7e612ab90763f1c1f4a",
     "palettes.cjs": "f95f39883a3106f63a4bc750b0f6a1f4bc321d1aac4d4969e3031d08449d7b46",
     "color.cjs": "bed57c3c157058031775397a51e36d2ad545e48ca3562160d9137dcf2ae5cad6",
     "ui-style.cjs": "91bc1c6324e3d1d22c0193f6327ce5b3f90c74611997fd58a37fe507b1fa77a3",

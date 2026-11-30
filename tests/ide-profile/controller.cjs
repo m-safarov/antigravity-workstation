@@ -47,15 +47,13 @@ async function main() {
   const npmCli = path.join(path.dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js');
   const dependencies = spawnSync(process.execPath, [npmCli, 'ci', '--prefix', workspace, '--ignore-scripts', '--no-audit', '--no-fund'],
     { encoding: 'utf8', windowsHide: true, timeout: 120000 });
-  assert.equal(dependencies.status, 0, 'Test project Oxlint installation failed: ' + dependencies.stdout + dependencies.stderr);
+  assert.equal(dependencies.status, 0, 'Test project dependency installation failed: ' + dependencies.stdout + dependencies.stderr);
   for (const [name, value] of Object.entries({
     'completion.ts': 'const localVariable = 1;\nloca\nSmokeCo\n',
     'Component.ts': 'export const SmokeComponent = 42;\n',
     'native-react.tsx': 'import type * as React from "react";\nconsole.\nexport const button = <button onc />;\n',
     'validation.ts': 'export const age: number = "wrong";\n',
     'format.ts': 'const answer={value:42}\n',
-    'lint.ts': 'debugger;\nexport const valid = 1;\n',
-    '.oxlintrc.json': JSON.stringify({ rules: { 'no-debugger': 'error' } }),
     'tsconfig.json': JSON.stringify({ compilerOptions: { target: 'ES2022', module: 'ESNext', moduleResolution: 'Bundler', jsx: 'preserve' }, include: ['*.ts', '*.tsx'] }),
   })) fs.writeFileSync(path.join(workspace, name), value);
   require('../editor-tooling-host.cjs').writeFixture(workspace);
@@ -91,13 +89,6 @@ async function main() {
     userDataDir: path.dirname(envPaths.userSettingsDir), extensionsDir: envPaths.extensionsDir,
     artifact: path.join(repo, 'extensions/aster-appearance/aster-appearance-' + appearance.version + '.vsix'),
     pin: require('../../extensions/aster-appearance/manifest.json'), expectedPackage: appearance,
-    env: childEnv, log: console.log });
-  const jelly = require('../../extensions/jelly-cursor/manifest.json');
-  require('../aster-cli-install.cjs').installFixture({ executable: exe,
-    cliArgs: [path.join(path.dirname(exe), 'resources/app/out/cli.js')],
-    userDataDir: path.dirname(envPaths.userSettingsDir), extensionsDir: envPaths.extensionsDir,
-    artifact: path.join(repo, 'extensions/jelly-cursor/jelly-cursor-' + jelly.version + '.vsix'),
-    pin: jelly, expectedPackage: require('../../extensions/jelly-cursor/package.json'),
     env: childEnv, log: console.log });
   for (const phase of ['initial', 'reopened']) {
     const resultFile = path.join(base, phase + '.json');

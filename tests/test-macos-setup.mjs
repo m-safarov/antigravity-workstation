@@ -23,7 +23,7 @@ function fixture(t, version = '2.9.0') {
     JSON.stringify({ ideVersion: version, nameShort: 'Antigravity', dataFolderName: '.antigravity', applicationName: 'antigravity' }));
   put(path.join(app, 'Contents', 'Resources', 'app', 'out', 'vs', 'code', 'electron-browser', 'workbench', 'workbench.html'), '<html></html>');
   const user = path.join(home, 'Library', 'Application Support', 'Antigravity', 'User');
-  put(path.join(user, 'settings.json'), '{\n  // personal\n  "workbench.colorTheme": "Monokai",\n  "my.personal": 7,\n  "files.autoSave": "off",\n  "editor.fontLigatures": false,\n  "typescript.preferences.jsxAttributeCompletionStyle": "braces",\n  "editor.tabSize": 8\n}');
+  put(path.join(user, 'settings.json'), '{\n  // personal\n  "workbench.colorTheme": "Monokai",\n  "my.personal": 7,\n  "files.autoSave": "off",\n  "editor.fontLigatures": false,\n  "typescript.preferences.jsxAttributeCompletionStyle": "braces",\n  "editor.tabSize": 8,\n  "jellyCursor.workbenchHtmlPath": "/old/workbench.html"\n}');
   put(path.join(user, 'keybindings.json'), '[{"key":"ctrl+k","command":"my.command"}]');
   put(path.join(user, 'snippets', 'mine.code-snippets'), '{}');
   put(path.join(home, '.antigravity', 'argv.json'), '{"locale":"en"}');
@@ -60,7 +60,7 @@ test('macOS mode 2 writes the Windows profile by the same merge rules and keeps 
   assert.equal(settings['typescript.tsserver.maxTsServerMemory'], 4096);
   assert.equal(settings['typescript.preferences.jsxAttributeCompletionStyle'], managed['typescript.preferences.jsxAttributeCompletionStyle'], 'a value an older setup left is set again');
   assert.equal(settings['editor.tabSize'], managed['editor.tabSize'], 'every managed value is set again');
-  assert.equal(settings['jellyCursor.workbenchHtmlPath'], path.join(app, 'Contents', 'Resources', 'app', 'out', 'vs', 'code', 'electron-browser', 'workbench', 'workbench.html'));
+  assert.ok(!Object.keys(settings).some(key => key.startsWith('jellyCursor.')), 'retired Jelly Cursor settings are removed, not written');
   for (const key of ['terminal.integrated.profiles.windows', 'terminal.integrated.defaultProfile.windows', 'chat.tools.terminal.autoApprove', 'security.workspace.trust.untrustedFiles']) {
     assert.equal(Object.hasOwn(settings, key), false, key + ' is not written on macOS');
   }

@@ -122,10 +122,14 @@ function pending(read, contributed = () => false) {
 
 // Settings written by Aster 1.x, moved to the 2.0 model (used by setup before the
 // IDE starts): the palette drawn over a Visual Studio theme becomes its own
-// theme, and the old colour blocks are removed. Returns the changed keys.
+// theme, and the old colour blocks are removed. A Visual Studio base without its
+// palette becomes the default Aster theme of the same kind, so light stays light.
+// Returns the changed keys.
+const LEGACY_DEFAULT = { dark: 'One Dark Pro', light: 'One Light' };
 function migrateLegacy(settings) {
   const changes = {}, recorded = find(settings['asterAppearance.theme']);
-  if (recorded && settings['workbench.colorTheme'] === LEGACY_BASE[recorded.type]) changes['workbench.colorTheme'] = themeId(recorded);
+  const base = Object.keys(LEGACY_BASE).find(type => LEGACY_BASE[type] === settings['workbench.colorTheme']);
+  if (base) changes['workbench.colorTheme'] = themeId(recorded?.type === base ? recorded : find(LEGACY_DEFAULT[base]));
   for (const [kind, key] of Object.entries(KEYS)) {
     const current = object(settings[key]), next = { ...current };
     for (const [name, block] of Object.entries(current)) if (isLegacyScope(name) && ownedIn(name, kind, block)) delete next[name];

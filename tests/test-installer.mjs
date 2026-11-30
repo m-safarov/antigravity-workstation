@@ -105,7 +105,7 @@ test('Full install accepts empty optional profile JSON and backs up the exact or
   assert.ok(readJson(path.join(env.geminiConfigDir, 'mcp_config.json')).mcpServers['chrome-devtools-mcp']);
   assert.deepEqual(readJson(path.join(env.geminiDir, 'antigravity/mcp_config.json')).mcpServers, {});
   assert.ok(readJson(path.join(env.extensionsDir, 'extensions.json')).some(item => item.identifier?.id === 'workstation.calm-typescript'));
-  assert.ok(fs.existsSync(path.join(env.extensionsDir, 'workstation.stability-helper-' + require('../extensions/workstation-stability/package.json').version, 'maintenance.cjs')));
+  assert.ok(fs.existsSync(path.join(env.extensionsDir, 'workstation.stability-helper-' + require('../extensions/workstation-stability/package.json').version, 'workbench-ui.cjs')));
   assert.ok(fs.existsSync(path.join(env.extensionsDir, 'workstation.git-branch-panel-' + require('../extensions/git-branch-panel/package.json').version, 'extension.js')));
   assert.equal(runDoctor({ customRoots, log() {} }).checks.find(item => item.name === 'Managed editor settings').status, 'pass');
   restoreBackup(result.backupInfo.backupDir, env);
@@ -310,7 +310,7 @@ test('One isolated full install applies managed settings, keeps personal keys an
   const staleBackups = fs.readdirSync(env.backupsDir).filter(name => name.startsWith('calm-typescript-stale-'));
   assert.ok(staleBackups.some(name => fs.existsSync(path.join(env.backupsDir, name, 'workstation.calm-typescript-1.1.0', 'old.txt'))));
   for (const [directory, id, version, required] of [
-    ['workstation-stability', 'workstation.stability-helper', require('../extensions/workstation-stability/package.json').version, 'maintenance.cjs'],
+    ['workstation-stability', 'workstation.stability-helper', require('../extensions/workstation-stability/package.json').version, 'workbench-ui.cjs'],
     ['git-branch-panel', 'workstation.git-branch-panel', require('../extensions/git-branch-panel/package.json').version, 'extension.js'],
   ]) {
     const target = path.join(env.extensionsDir, id + '-' + version, required);

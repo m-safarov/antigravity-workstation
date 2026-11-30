@@ -120,7 +120,6 @@ function main(ideRoot, executable, directory, artifactDirectory) {
       ['workstation.stability-helper', 'workstation-stability', extensions.installStabilityHelper],
       ['workstation.calm-typescript', 'calm-typescript', extensions.installBundledCalmTypeScript],
       ['workstation.aster-appearance', 'aster-appearance', require('../../lib/appearance-extension').installAppearance],
-      ['iranon.jelly-cursor', 'jelly-cursor', (cli, dir, source, options) => require('../../lib/appearance-extension').installLocalVsix(cli, dir, source, 'iranon.jelly-cursor', options)],
     ]) {
       try {
         const result = install(wrapper, extensionsDir, path.join(repository, 'extensions', folder), { log });

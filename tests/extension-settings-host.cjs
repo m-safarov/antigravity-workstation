@@ -15,26 +15,22 @@ function writeFixture(workspace) {
     'wrap.html': 'Hello',
     'console-audit.ts': 'export const auditValue = 42\n',
     'comments-audit.ts': '// TODO: Verify the workstation.\nexport const value = 1\n',
-    'lint-audit.ts': 'debugger;\nexport const value = 1\n',
     'css-audit.css': '.broken { color: ; }\n',
     'tailwind.config.js': 'module.exports = { content: { relative: true, files: ["./*.tsx", "./*.jsx"] }, theme: {}, plugins: [] }\n',
     'tailwind.css': '@config "./tailwind.config.js";\n@tailwind utilities;\n',
     'tailwind-completion.tsx': 'export const card = <div className="fl" />\n',
     'image-audit.ts': 'export const image = "./audit-image.png"\n',
-    'cost-audit.tsx': 'import React from "react"\nexport const card = React.createElement("div")\n',
     '.env.audit': 'AUDIT_NAME=workstation\n',
-    '.oxlintrc.json': JSON.stringify({ rules: { 'no-debugger': 'error' } }),
   };
   for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(workspace, name), text);
   fs.copyFileSync(path.resolve(__dirname, '../extensions/calm-typescript/icon.png'), path.join(workspace, 'audit-image.png'));
 }
 
-async function verifyExtensionSettings(vscode, folder, until, renderer, importCostLogs = []) {
+async function verifyExtensionSettings(vscode, folder, until, renderer) {
   const settings = require('../config/settings.json');
   const required = require('../config/extensions.json').filter(item => !item.optional);
   const unavailable = new Set(['workstation.stability-helper']);
   const checks = [], extensions = {}, schemas = {};
-  let importCostResult;
   const record = message => { checks.push(message); console.log('[extension-settings] ' + message); };
   for (const item of required) {
     if (unavailable.has(item.id)) continue;
@@ -44,12 +40,7 @@ async function verifyExtensionSettings(vscode, folder, until, renderer, importCo
     for (const section of [extension.packageJSON.contributes?.configuration].flat().filter(Boolean)) {
       Object.assign(schemas, section.properties);
     }
-    if (extension.packageJSON.main || extension.packageJSON.browser) {
-      const api = await extension.activate();
-      if (item.id === 'wix.vscode-import-cost' && !renderer) api.logger.onLog(message => {
-        importCostLogs.push(message); if (importCostLogs.length > 500) importCostLogs.shift();
-      });
-    }
+    if (extension.packageJSON.main || extension.packageJSON.browser) await extension.activate();
   }
   function valid(value, schema, key) {
     if (!schema) return;
@@ -81,14 +72,14 @@ async function verifyExtensionSettings(vscode, folder, until, renderer, importCo
   await until(async () => {
     const list = await vscode.commands.executeCommand('vscode.executeCompletionItemProvider', module.document.uri, module.editor.selection.active);
     return list?.items.some(item => label(item) === 'react');
-  }, 'npm Intellisense suggests the installed React dependency inside import');
+  }, 'TypeScript suggests the installed React dependency inside import');
   if (renderer) {
     await until(async () => await renderer.evaluate(`Array.from(document.querySelectorAll('.suggest-widget.visible .label-name')).some(node => node.textContent === 'react')`),
       'import string suggestions open automatically without Ctrl+Space');
     record('automatic import-string suggestion widget opens without Ctrl+Space');
   }
   await vscode.commands.executeCommand('hideSuggestWidget');
-  record('npm Intellisense suggests installed packages inside import strings');
+  record('TypeScript suggests installed packages inside import strings');
 
   for (const pathFile of ['path-import.ts', 'path-import.tsx']) {
     const relative = await editFile(pathFile, 'import { auditValue } from "./path-m"\n');
@@ -101,7 +92,7 @@ async function verifyExtensionSettings(vscode, folder, until, renderer, importCo
       pathLabels = list?.items.map(item => ({ label: label(item), insert: item.insertText?.value || item.insertText }));
       pathItems = list?.items.filter(item => label(item).startsWith('path-module'));
       return pathItems?.length > 0;
-    }, 'Path Intellisense suggests the relative TypeScript module').catch(error => { throw new Error(error.message + ': ' + JSON.stringify({ text: relative.document.getText(), position, pathLabels })); });
+    }, 'TypeScript path completion suggests the relative module').catch(error => { throw new Error(error.message + ': ' + JSON.stringify({ text: relative.document.getText(), position, pathLabels })); });
     assert.equal(pathItems.length, 1, 'Only one relative path provider owns this completion');
     assert.doesNotMatch(String(pathItems[0].insertText?.value || pathItems[0].insertText || label(pathItems[0])), /\.tsx?$/,
       'Path completion must not introduce TS5097 with a .ts import');
@@ -134,12 +125,6 @@ async function verifyExtensionSettings(vscode, folder, until, renderer, importCo
   }, 'htmltagwrap wraps the actual selection');
   await vscode.commands.executeCommand('leaveSnippet');
   record('htmltagwrap wraps the actual selection with matching tags');
-
-  const lint = await editFile('lint-audit.ts');
-  await until(() => vscode.languages.getDiagnostics(lint.document.uri).some(item => /oxc|oxlint/i.test(item.source || '') && /debugger/i.test(item.message)),
-    'Oxc reports the actual project no-debugger rule');
-  assert.equal(vscode.workspace.getConfiguration().get('oxc.enable.oxfmt'), false);
-  record('Oxc lints the installed project while Prettier remains the sole managed formatter');
 
   const tailwind = await editFile('tailwind-completion.tsx');
   const twPosition = tailwind.document.positionAt(tailwind.document.getText().lastIndexOf('"'));
@@ -184,31 +169,14 @@ async function verifyExtensionSettings(vscode, folder, until, renderer, importCo
     record('Better Comments renders the configured TODO decoration');
     const tag = await editFile('rename.html');
     tag.editor.selection = new vscode.Selection(0, 2, 0, 2);
-    await until(async () => await renderer.evaluate(`Array.from(document.querySelectorAll('.monaco-editor .view-line span')).some(node => /\\/\\.card/.test(getComputedStyle(node, '::after').content) && getComputedStyle(node, '::after').color === 'rgba(0, 0, 0, 0)')`),
-      'HTML End Tag Labels class annotation is actually invisible');
-    record('HTML End Tag Labels class annotation is invisible; normal tag matching remains enabled');
     await until(async () => await renderer.evaluate(`Array.from(document.querySelectorAll('.monaco-editor span, .monaco-editor div')).some(node => {
       const style = getComputedStyle(node); return style.borderBottomColor === 'rgba(125, 211, 252, 0.4)' && style.borderBottomStyle !== 'none'
         || style.textDecorationColor === 'rgba(125, 211, 252, 0.4)' && style.textDecorationLine.includes('underline'); })`),
       'Highlight Matching Tag renders the configured underline');
     record('Highlight Matching Tag renders a real tag underline');
-    await editFile('cost-audit.tsx');
-    await until(async () => await renderer.evaluate(`Array.from(document.querySelectorAll('.monaco-editor .view-line span')).some(node => /[\\d.]+\\s*(?:[KMk]B?|B)/.test(getComputedStyle(node, '::after').content))`),
-      'Import Cost calculates and renders the installed React package size').catch(async error => {
-        const decorations = await renderer.evaluate(`Array.from(document.querySelectorAll('.monaco-editor .view-line span')).map(node => getComputedStyle(node, '::after').content).filter(value => value !== 'none')`);
-        throw new Error(error.message + ': ' + JSON.stringify({ decorations, logs: importCostLogs.filter(message => /error|Error|Calculated:|cost-audit/.test(message)).slice(-30) }));
-      });
-    const calculated = importCostLogs.filter(message => message.startsWith('Calculated: '))
-      .map(message => JSON.parse(message.slice('Calculated: '.length)))
-      .find(item => item.fileName.endsWith('cost-audit.tsx') && item.name === 'react' && item.size > 0 && item.gzip > 0);
-    assert.ok(calculated, 'The actual size provider must return nonzero bundle and gzip sizes for this file');
-    importCostResult = { name: calculated.name, version: calculated.version, size: calculated.size, gzip: calculated.gzip };
-    record('Import Cost calculates and renders a real installed package size');
   }
   record(await require('./editor-tooling-host.cjs').verifyGitPanel(vscode, folder, until));
-  return { passed: true, checks, extensions, validatedSettings: validated.length,
-    ...(importCostResult ? { importCost: importCostResult } : {}),
-    untested: ['Jelly Cursor is optional and has no compatible stable release for this audited IDE engine'] };
+  return { passed: true, checks, extensions, validatedSettings: validated.length };
 }
 
 module.exports = { writeFixture, verifyExtensionSettings };

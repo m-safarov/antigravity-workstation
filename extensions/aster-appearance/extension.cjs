@@ -167,10 +167,14 @@ async function syncPalette() {
   return theme ? updateGlobal(vscode, themes.themeChanges(reader(settings), theme), settings) : 0;
 }
 // A theme chosen in the IDE's own picker: an Aster theme records its palette
-// and tuning; an IDE theme gets its readable comment colours.
+// and tuning; an IDE theme gets its readable comment colours, and the palette
+// recorded before is cleared, as the studio does, so the next start keeps it.
 async function followTheme() {
   const settings = snapshot(vscode), selected = settings.get('workbench.colorTheme'), own = themes.fromColorTheme(selected);
-  return updateGlobal(vscode, own ? themes.themeChanges(reader(settings), own) : readableChanges(selected, settings), settings);
+  if (own) return updateGlobal(vscode, themes.themeChanges(reader(settings), own), settings);
+  const changes = readableChanges(selected, settings);
+  if (settings.get('asterAppearance.theme')) changes['asterAppearance.theme'] = '';
+  return updateGlobal(vscode, changes, settings);
 }
 // Navigation never applies anything; only a click or Enter writes the theme.
 function pickTheme() {
