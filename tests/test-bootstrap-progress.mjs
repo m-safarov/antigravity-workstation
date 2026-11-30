@@ -154,7 +154,7 @@ test('bootstrap.ps1 streams known/unknown Content-Length archives, retries trans
   t.after(() => server.close());
   const port = server.address().port;
 
-  function runArchiveScenario(urlPath, pinned = '1'.repeat(40)) {
+  function runArchiveScenario(urlPath, pinned = '1'.repeat(40), keep = true) {
     const wrapper = path.join(tmp, 'run.ps1');
     fs.writeFileSync(wrapper, '\uFEFF' + [
       'Remove-Item Env:TERM_PROGRAM, Env:VSCODE_PID, Env:VSCODE_INJECTION -ErrorAction SilentlyContinue',
@@ -165,7 +165,7 @@ test('bootstrap.ps1 streams known/unknown Content-Length archives, retries trans
       'function Get-Process { param([string[]]$Name, [object]$ErrorAction) }',
       'function Start-Sleep { param([int]$Seconds, [int]$Milliseconds) }',
       'function Set-Clipboard { param([string]$Value) throw "no clipboard" }',
-      `& '${bootstrapPath.replaceAll("'", "''")}' -DownloadRoot '${downloadRoot.replaceAll("'", "''")}' -ArchiveUrl 'http://127.0.0.1:${port}${urlPath}' -PinnedCommit '${pinned}'`,
+      `& '${bootstrapPath.replaceAll("'", "''")}' -DownloadRoot '${downloadRoot.replaceAll("'", "''")}' -ArchiveUrl 'http://127.0.0.1:${port}${urlPath}' -PinnedCommit '${pinned}'${keep ? ' -KeepDownload' : ''}`,
       'exit $LASTEXITCODE',
     ].join('\r\n'));
     return new Promise((resolve, reject) => {
@@ -180,16 +180,16 @@ test('bootstrap.ps1 streams known/unknown Content-Length archives, retries trans
     });
   }
 
-  // 1. Known Content-Length: progress + 100% completion + clean staging + Cyrillic/spaces path
-  const r1 = await runArchiveScenario('/good-known.zip', 'a'.repeat(40));
+  // 1. Known Content-Length: progress + 100% completion + Cyrillic/spaces path; a successful run removes the download
+  const r1 = await runArchiveScenario('/good-known.zip', 'a'.repeat(40), false);
   const out1 = (r1.stdout || '') + (r1.stderr || '');
   assert.equal(r1.status, 0, out1);
   assert.match(out1, /MANCHO SETTING ANTIGRAVITY/);
   assert.match(out1, /Download complete \(100%\)/);
-  assert.match(out1, /DONE\s+Setup complete/);
+  assert.match(out1, /DONE\s+Update complete/);
+  assert.match(out1, /Downloaded setup files removed/);
   const baseDir = path.join(downloadRoot, 'm-safarov-antigravity-workstation');
-  assert.equal(fs.readFileSync(path.join(baseDir, 'source', 'marker.txt'), 'utf8'), 'good-release');
-  assert.deepEqual(fs.readdirSync(baseDir).filter(n => n.startsWith('staging-') || n.endsWith('.zip')), []);
+  assert.equal(fs.existsSync(baseDir), false);
 
   // 2. Unknown Content-Length (chunked): real bytes/elapsed, NEVER invents percentage
   const r2 = await runArchiveScenario('/good-unknown.zip', 'b'.repeat(40));
@@ -205,6 +205,8 @@ test('bootstrap.ps1 streams known/unknown Content-Length archives, retries trans
   assert.equal(r3.status, 0, out3);
   assert.equal(flakyCalls, 2);
   assert.match(out3, /Retry 1\/3 .*HTTP 503/);
+  assert.equal(fs.readFileSync(path.join(baseDir, 'source', 'marker.txt'), 'utf8'), 'good-release');
+  assert.deepEqual(fs.readdirSync(baseDir).filter(n => n.startsWith('staging-') || n.endsWith('.zip')), []);
 
   // 4. Permanent 404 stops on attempt 1 without retry and preserves prior source + cleans staging
   const r4 = await runArchiveScenario('/missing.zip', 'd'.repeat(40));

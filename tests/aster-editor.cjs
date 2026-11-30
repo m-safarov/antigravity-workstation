@@ -60,6 +60,8 @@ async function run(){
       else await config.update('asterAppearance.theme',item.name,vscode.ConfigurationTarget.Global);
       let actual;
       await waitFor(async()=>{actual=await connection.evaluate("getComputedStyle(document.querySelector('.monaco-editor')).backgroundColor");return actual===rgb;},'real renderer theme '+item.name,10000);
+      // Aster's debounced settings handler records both keys; the next switch must not race it.
+      await waitFor(()=>vscode.workspace.getConfiguration().get('asterAppearance.theme')===item.name&&vscode.workspace.getConfiguration().get('workbench.colorTheme')===themes.themeId(item),'Aster records theme '+item.name,10000);
       const expectedComment='rgb('+[1,3,5].map(i=>parseInt(item.roles.comment.slice(i,i+2),16)).join(', ')+')';
       let comment;
       // Token colours follow the background; the first switch from a dark to a light base theme
