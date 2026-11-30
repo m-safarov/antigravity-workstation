@@ -252,7 +252,7 @@ test('GitHub Panel installation receives the resolved D: CLI and C: extension di
   assert.equal(result.success, true);
 });
 
-test('README has exactly two Windows PowerShell commands for IDE 2.9.0/2.8.0/2.7.0/2.6.0+ and both turn AI suggestions off', () => {
+test('README has exactly two Windows PowerShell commands for IDE 2.9.0/2.8.0+ and both turn AI suggestions off', () => {
   const readme = fs.readFileSync(path.join(repoRoot, 'README.md'), 'utf8');
   const entry = fs.readFileSync(path.join(repoRoot, 'bin/workstation-setup.js'), 'utf8');
   const bootstrap = fs.readFileSync(path.join(repoRoot, 'scripts/bootstrap.ps1'), 'utf8');
@@ -262,8 +262,7 @@ test('README has exactly two Windows PowerShell commands for IDE 2.9.0/2.8.0/2.7
   assert.match(readme, /Windows PowerShell/);
   assert.match(readme, /Antigravity IDE 2\.9\.0/);
   assert.match(readme, /2\.8\.0/);
-  assert.match(readme, /2\.7\.0/);
-  assert.match(readme, /2\.6\.0/);
+  assert.match(readme, /2\.7\.0 и 2\.6\.0 больше не поддерживаются/, 'README tells owners of 2.7.0/2.6.0 to update');
   assert.doesNotMatch(readme, /2\.5\.5|2\.5\.2|2\.1\.1|более новая|QuietCompletion|## 3\./);
   const commandOne = readme.split('## КОД 1 — чистая установка')[1]?.split('## КОД 2 — обновление')[0];
   const commandTwo = readme.split('## КОД 2 — обновление')[1]?.split('## Что происходит в окне')[0];

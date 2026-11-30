@@ -9,7 +9,7 @@
 Ты — агент установки Antigravity Workstation на Windows. Работай сам от начала до конца. Не задавай вопросов посередине — всё нужное описано ниже.
 
 ЦЕЛЬ
-Поставить профиль Antigravity Workstation для Antigravity IDE (протестированы 2.9.0, 2.8.0, 2.7.0 и 2.6.0; любые новые/другие версии поддерживаются автоматически через проверку встроенной схемы или безопасный портативный режим) официальным установщиком проекта (scripts/bootstrap.ps1) и доказать результат проверками шага 7. Установщик сам ставит настройки, клавиши, расширения из config/extensions.json, шрифт, правила, skills, MCP, выключает AI-подсказки, делает резервную копию и запускает Doctor. Твоя работа — подготовить систему, запустить его, устранить причины ошибок и проверить результат.
+Поставить профиль Antigravity Workstation для Antigravity IDE (протестированы 2.9.0 и 2.8.0; любые новые/другие версии поддерживаются автоматически через проверку встроенной схемы или безопасный портативный режим) официальным установщиком проекта (scripts/bootstrap.ps1) и доказать результат проверками шага 7. Установщик сам ставит настройки, клавиши, расширения из config/extensions.json, шрифт, правила, skills, MCP, выключает AI-подсказки, делает резервную копию и запускает Doctor. Твоя работа — подготовить систему, запустить его, устранить причины ошибок и проверить результат.
 
 ИСТОЧНИК
 Репозиторий https://github.com/m-safarov/antigravity-workstation (ветка main) или ZIP https://github.com/m-safarov/antigravity-workstation/archive/refs/heads/main.zip. Главная инструкция — README.md: если здесь и в README что-то расходится, прав README. ZIP нужен только для чтения docs/ и config/: установщик сам скачивает свежий main.
@@ -30,7 +30,7 @@
 
 ШАГ 2. Antigravity IDE (2.9.0 рекомендуется; поддерживаются любые версии)
 - Найди папку с «Antigravity IDE.exe» и resources\app\product.json: $env:ANTIGRAVITY_INSTALL_DIR; реестр Uninstall (HKCU/HKLM, InstallLocation или DisplayIcon с «Antigravity»); %LOCALAPPDATA%\Programs\Antigravity IDE; %ProgramFiles%\Antigravity IDE; на каждом локальном диске X:\Antigravity IDE, X:\Programs\…, X:\Program Files\…, X:\Apps\…
-- Версия — поле ideVersion в resources\app\product.json (не version из package.json). Протестированы 2.9.0, 2.8.0, 2.7.0 и 2.6.0; более новые или другие версии принимаются установщиком автоматически (с криптографической проверкой схемы или портативным режимом). Запомни nameShort и applicationName оттуда же и <IDE> — папку установки.
+- Версия — поле ideVersion в resources\app\product.json (не version из package.json). Протестированы 2.9.0 и 2.8.0; более новые или другие версии принимаются установщиком автоматически (с криптографической проверкой схемы или портативным режимом). Запомни nameShort и applicationName оттуда же и <IDE> — папку установки.
 - IDE нет: скачай официальный установщик 2.9.0 (x64 https://dl.google.com/edgedl/release2/j0qc3/antigravity/stable/2.9.0-4671306730438656/windows-x64/Antigravity%20IDE.exe, ARM64 https://dl.google.com/edgedl/release2/j0qc3/antigravity/stable/2.9.0-4671306730438656/windows-arm64/Antigravity%20IDE.exe), сверь SHA-256 с полем source.installerSha256 сборки 2.9.0 своей архитектуры в <проект>\config\native-compatibility.json и установи: Start-Process <файл> -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CURRENTUSER' -Wait -PassThru (ExitCode 0).
 - Другая версия уже установлена: можно оставить её и сразу запускать установщик (или обновить на 2.9.0 только если пользователь сам попросил).
 - Только для Команды 2: если нет %APPDATA%\<nameShort>\User\globalStorage\state.vscdb, запусти IDE и попроси войти в аккаунт и закрыть все окна.
@@ -67,7 +67,7 @@ explorer.exe "$t\workstation-launch.cmd"
 - Команда 1 уже сделала сброс (есть resetBackup), а ошибка позже — повторяй Командой 2.
 
 ШАГ 6. Первый запуск
-Обнови PATH сессии из Machine и User. <копия> = родитель diagnosticsDirectory + \source. Запусти IDE, попроси войти в аккаунт и оставить её открытой 2 минуты (Workstation Stability применяет профиль), затем закрыть и открыть ещё раз (включится Jelly Cursor).
+Обнови PATH сессии из Machine и User. <копия> = родитель diagnosticsDirectory + \source. Запусти IDE, попроси войти в аккаунт и оставить её открытой 2 минуты (Workstation Stability применяет профиль), затем закрыть и открыть ещё раз (включится аддон интерфейса).
 
 ШАГ 7. Проверки (PASS / FAIL; FAIL — правило 3)
 Сначала: Get-ChildItem Env:VSCODE_* | Remove-Item; Remove-Item Env:TERM_PROGRAM -ErrorAction SilentlyContinue.
@@ -78,7 +78,7 @@ explorer.exe "$t\workstation-launch.cmd"
 5. %USERPROFILE%\.gemini\config\mcp_config.json содержит chrome-devtools-mcp, файлы из его args существуют.
 6. agent-browser --version совпадает с version в <копия>\skills\agent-browser\metadata.json.
 7. Шрифт JetBrains Mono установлен (InstalledFontCollection).
-8. Workbench <IDE>\resources\app\out\vs\code\electron-browser\workbench\workbench.html содержит «workstation-ui:start», после второго запуска — «jelly-cursor».
+8. Workbench <IDE>\resources\app\out\vs\code\electron-browser\workbench\workbench.html содержит «workstation-ui:start» и НЕ содержит «jelly-cursor» (Jelly Cursor удалён в 3.19; его старый патч вызывал «установка повреждена»).
 9. Команда 1: в resetBackup есть manifest.json со "state": "complete".
 
 ШАГ 8. Аккаунт GitHub (1-разовый вход и переключение)

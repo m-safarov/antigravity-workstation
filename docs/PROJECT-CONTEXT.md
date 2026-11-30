@@ -4,9 +4,9 @@
 сессия (человек или AI) за 5 минут понимает, что это за проект, что уже сделано,
 какие настройки зачем стоят и где лежат ограничения. Подробности — в ссылках.
 
-Последнее обновление: 29 ноября 2026, setup **3.18.0**, Aster Atelier **1.10.2**, Git Branch Panel **1.13.0**,
-Calm TypeScript **3.5.2**, Workstation Stability **1.4.7**,
-протестированные IDE — **Antigravity IDE 2.9.0, 2.8.0, 2.7.0 и 2.6.0** (плюс универсальная 3-уровневая поддержка любых будущих/других версий).
+Последнее обновление: 30 ноября 2026, setup **3.19.0**, Aster Atelier **2.0.0**, Git Branch Panel **1.13.0**,
+Calm TypeScript **3.5.2**, Workstation Stability **1.5.0**,
+протестированные IDE — **Antigravity IDE 2.9.0 и 2.8.0** (2.7.0 и 2.6.0 сняты с поддержки в 3.19.0; любые будущие версии — через `schema-verified` / `portable-fallback`).
 
 ## 1. Что это за проект
 
@@ -14,7 +14,7 @@ Calm TypeScript **3.5.2**, Workstation Stability **1.4.7**,
 **Antigravity IDE** (IDE Google на базе VS Code) под Windows для Next.js, Node.js и React-разработки. Одна команда в
 Windows PowerShell (с обходом кэша CDN `?t=...` + `Cache-Control: no-cache`) скачивает фиксированную ревизию `main` из `m-safarov/antigravity-workstation` и ставит:
 
-- настройки редактора (`config/settings.json`, 286 ключей, включая `tailwindCSS.files.exclude`, `typescript/javascript.preferences.autoImportFileExcludePatterns`, `.vercel`/`out`/`*.tsbuildinfo`), сочетания клавиш, `argv.json`;
+- настройки редактора (`config/settings.json`, 249 ключей, включая `tailwindCSS.files.exclude`, `typescript/javascript.preferences.autoImportFileExcludePatterns`, `.vercel`/`out`/`*.tsbuildinfo`), сочетания клавиш, `argv.json`;
 - расширения (Prettier, Error Lens, Tailwind, сниппеты React и др.) и 4 своих
   расширения из `extensions/`: **Aster Atelier** (темы и шрифты), **Workstation
   Stability Helper** (применяет профиль внутри IDE), **Calm TypeScript**,
@@ -37,8 +37,10 @@ AI-подсказки (серый ghost text) выключаются, обычн
 
 | Команда | Что делает |
 | --- | --- |
-| **1** (`-CleanExtensions`) | Полный сброс: всё старое (настройки, расширения, вход, чаты) уходит в одну резервную копию; кэш и логи IDE (`Cache`, `CachedData`, `Code Cache`, `GPUCache`, `Dawn*Cache`, `CachedExtensionVSIXs`, `logs` …) после переноса удаляются и перечислены в `manifest.json` → `deletedCaches` (`lib/full-reset.js`). IDE один раз открывается на чистом профиле и закрывается сама, затем ставится профиль |
-| **2** (без флага) | Установка или обновление: каждая настройка профиля ставится заново; изменённые файлы профиля заменяются (старые байты в `setup-payload-*`), удалённые из `main` — удаляются; VSIX переустанавливаются при смене версии/хеша; `RETIRED_EXTENSIONS: true` удаляются. Личные тема, шрифт, размер шрифта и настройки вне профиля остаются |
+| **1** (`-CleanExtensions`) | Чистая установка: всё старое (настройки, расширения, вход, чаты) уходит в одну резервную копию `full-reset-<время>`; кэш и логи IDE удаляются; IDE один раз стартует на новом профиле; профиль ставится с нуля. |
+| **2** (без флага) | Обновление: каждая настройка профиля ставится заново, актуальные расширения пропускаются, устаревшие (`RETIRED_EXTENSIONS`: Jelly Cursor, Oxc, Path/npm Intellisense, Import Cost и др.) удаляются в backup; тема, шрифты, личные настройки и расширения, вход и чаты остаются. |
+
+Обе команды (с 3.19.0) **ничего не спрашивают**: запущенная IDE закрывается сама (обычным способом, через 20 с — принудительно), GitHub остаётся подключённым или один раз открывает вход в браузере (`gh auth login -w`, `GH_PROMPT_DISABLED=1`), после успешной установки папка скачанного setup удаляется (`Remove-DownloadedSetup`), а в `~/.gemini/backups` остаются по 3 последние копии каждого вида (`pruneBackups`, `WORKSTATION_KEEP_BACKUPS`). Архив установки (`.gitattributes` export-ignore: tests, docs, services, .github, исходники шрифтов Aster кроме JetBrains Mono) весит ~10.1 МБ вместо 20.9 МБ.
 
 Ход работы `scripts/bootstrap.ps1`: проверка Windows и IDE → Node.js 24 и Git
 (ставятся через winget) → загрузка `main` через git → (команда 1: сброс) →
@@ -47,12 +49,7 @@ AI-подсказки (серый ghost text) выключаются, обычн
 
 ### Частые остановки
 
-- **`PAUSED: Antigravity is still running`** — с 3.11.0 `bootstrap.ps1`
-  (`Get-IdeProcesses`, только текущий `SessionId`, только `Antigravity IDE` /
-  `antigravity-ide`, без отдельного `Antigravity.exe`) печатает имя, PID и путь
-  процессов и спрашивает `Закрыть? (Y/N)`: Y — `Stop-Ide` (просьба закрыться,
-  через 15 с принудительно) и продолжение; N или неинтерактивный ввод — прежний
-  PAUSED с кодом 3.
+- **`PAUSED: Antigravity IDE is still running and could not be closed`** — с 3.19.0 `bootstrap.ps1` сам закрывает IDE (`Get-IdeProcesses` только текущего `SessionId`, `Stop-Ide 20`: просьба закрыться каждые 5 с, на 20-й секунде — принудительно); надпись значит, что процесс так и не закрылся (код 3).
 - **`PAUSED: this is the terminal of an editor`** — команда запущена из терминала IDE.
 - **`STOPPED: Antigravity IDE is not installed on this computer`** — IDE не найдена ни на одном диске (или укажи `$env:ANTIGRAVITY_INSTALL_DIR`). Установленная любая версия IDE принимается автоматически (см. раздел 7).
 
@@ -87,12 +84,13 @@ Google — `C:\Users\<имя>\AppData\Local\Programs\Antigravity IDE`. Для с
 | Unicode | `unicodeHighlight.ambiguousCharacters/invisibleCharacters: true`, `allowedLocales: {_os:false,_vscode:false}`, без комментариев и строк | Кириллица внутри имён (`сount`) и невидимые символы подсвечиваются; русские слова — нет |
 | Explorer | `explorer.fileNesting` (lock-файлы под `package.json`, `tsconfig.*`, конфиги под `vite.config.*`, `.env.*`) | Короткий список файлов |
 | Вид | `minimap: false`, `renderLineHighlight: none`, `fontLigatures: true`, шрифт JetBrains Mono | Спокойный экран, лигатуры `=== !== =>` |
-| Тема | `workbench.colorTheme: Visual Studio Dark` + `asterAppearance.theme: One Dark Pro` | Палитры Aster накладываются поверх базовой темы VS (см. раздел 4) |
+| Тема | `workbench.colorTheme: Aster One Dark Pro` + `asterAppearance.theme: One Dark Pro` | С Aster 2.0 палитры — настоящие темы IDE (см. раздел 4) |
 | Терминал | профиль по умолчанию **Git Bash** | Команды как в учебных материалах |
 | Агент | `chat.tools.terminal.autoApprove: {"/.*/": true}`; `~/.gemini/antigravity/settings.json` `permissions.allow` = `command(*)`, `read_file(*)`, `write_file(*)`, `read_url(*)`, `unsandboxed(*)`, `mcp(*)` (как нативный грант; `lib/config-merge.js` теперь добавляет их и при обновлении); MCP Allow, Secure Mode выключен | Пользователь 16.11.2026 явно попросил: агент не спрашивает. В `GEMINI.md` — правила Git Bash (пути `/d/react`, `--yes`, читать ошибку) |
 | Ошибки | squiggles и Error Lens: ошибка `…b3` (~70%), предупреждение `…8c`, info `…73`, hint `…59`; фоны `#00000000`; Calm TypeScript 3.4.0 пишет те же цвета | Видны, но не режут глаз (раньше 15% — почти невидимы) |
 | Языковые блоки | `[javascript]`, `[css]` … — только `editor.defaultFormatter` (+ `[markdown]`: quickSuggestions); `inlineSuggest:false` добавляет код (`mergeQuietSettings`) | Без 150 строк дублей |
-| Jelly Cursor | `jellyCursor.*` | Плавный курсор |
+| Автоимпорт | `includePackageJsonAutoImports: "on"`, `*.suggest.paths: true`, `autoImportFileExcludePatterns` только `.next/.turbo/.vercel/node_modules/.cache` | Импорт из любого установленного пакета предлагается как обычная подсказка (tsserver IDE 2.9.0: 8/8) |
+| Скорость запуска | `workbench.startupEditor: none`, `extensions.ignoreRecommendations`, `telemetry.telemetryLevel: off`, `workbench.enableExperiments: false`, `search.followSymlinks: false`; tsserver 3072–6144 MiB | Меньше работы при старте и в фоне |
 
 **Личные настройки не затираются** (`lib/profile-settings.js`,
 `PERSONAL_SETTINGS`): тема, шрифты всех поверхностей, `editor.fontSize`,
@@ -103,16 +101,8 @@ Google — `C:\Users\<имя>\AppData\Local\Programs\Antigravity IDE`. Для с
 
 Открывается: **Ctrl+Shift+P → Aster Atelier: Темы и шрифты**.
 
-- **11 палитр Aster** (с 1.8.0, по запросу 16.11.2026): тёмные One Dark Pro
-  (по умолчанию), Dracula, Tokyo Night, Catppuccin Mocha, GitHub Dark, Ayu
-  Mirage, Nord; светлые GitHub Light, One Light, Catppuccin Latte, Light Owl.
-  Удалены Quiet Light (тема IDE, скрыта), Night Owl, Panda, Everforest, Rose
-  Pine Moon, Kanagawa, Vitesse, Gruvbox, Cobalt2, SynthWave 84, Solarized Light,
-  Ayu Light — сохранённый выбор открывает ближайшую палитру
-  (`palettes.legacy`). Галерея — ровно два раздела «Тёмные» / «Светлые» вместе
-  с темами IDE (метка «IDE»), каждый по OKLab-яркости фона (`swatches.cjs`
-  `arrange()`). Палитры в `palettes.cjs`, `themes/*.json` **генерируются**
-  `node scripts/build-aster.cjs`. Тест различия: расстояние ≥ 0.10 в OKLab.
+- **22 палитры = 22 настоящие темы IDE** (Aster 2.0.0, `contributes.themes`, id `Aster <имя>`): 12 тёмных — One Dark Pro (по умолчанию), One Dark Obsidian, One Dark Carbon, Dracula, Tokyo Night, Catppuccin Mocha, GitHub Dark, Darcula, Xcode Dark, Noctis, Andromeda, Bluloco Dark; 10 светлых — Latte Mist, Catppuccin Latte, Latte Cream, One Light, GitHub Light, Tokyo Night Light, Bluloco Light, Flexoki Light, IntelliJ Light, Xcode Light (источники и лицензии — `THEMES.md`). Темы видны и в обычном списке тем IDE; выбор там тоже запоминается (`followTheme`). В settings.json пишется только id темы; яркость/контраст ≠ 0 — один блок токенов `[Aster <имя>]`. Aster 1.x рисовал палитры поверх `Visual Studio Dark/Light` (Prisma ругалась на эти темы); `themes.migrateLegacy` и запуск расширения переводят такие профили и удаляют старые блоки. Сохранённый выбор удалённой палитры открывает ближайшую (`palettes.legacy`). Галерея — два раздела «Тёмные» / «Светлые» вместе с темами IDE, по OKLab-яркости фона. `themes/*.json` **генерируются** `node scripts/build-aster.cjs`. Различие палитр ≥ 0.10 в OKLab.
+- Страница «Подробности» показывает картинки только по `https` (санитайзер IDE вырезает `data:` и относительные пути), поэтому `README.md` ссылается на `media/open-ru.png`, `open-en.png`, `open-tg.png` в `main` на GitHub (`scripts/build-aster-guide.cjs`, Playwright); до слияния в `main` их там нет.
 - **Скорость:** одно чтение настроек на применение, пишутся только изменённые
   ключи, быстрые клики объединяются (`wantedTheme` в `studio.cjs`) — тест
   проверяет точный список `config.update`.
@@ -141,8 +131,6 @@ Google — `C:\Users\<имя>\AppData\Local\Programs\Antigravity IDE`. Для с
   всегда прямые.
 - `install-font.ps1` создаёт ключ реестра Fonts только если его нет (никогда
   `New-Item -Force` — это стёрло бы все пользовательские шрифты).
-- Скриншоты `media/appearance-*.png` в расширении старые (1.0.1) —
-  перерисовываются workflow «Aster actual Antigravity appearance».
 - После любого изменения расширения: `node scripts/build-aster.cjs`,
   `node scripts/package-aster.cjs` (новый VSIX + `manifest.json` с хешами),
   повысить версию в `extensions/aster-appearance/package.json` и
@@ -220,6 +208,7 @@ GitHub): скрипты из `package.json` (корень или папки пе
 | 3.15.3 / 1.9.0 | Git Branch Panel **1.9.3**: автор commit — вошедший в редакторе аккаунт GitHub (collaborator — от своего имени, владелец — только свои commits), без запроса публичного профиля владельца; догадка ранних версий о владельце удаляется из `--local` config (раздел 4a) |
 | 3.15.4 / 1.9.0 | По просьбе 26.11.2026 «все commits — от своего аккаунта, не от имени аккаунта Google»: Git Branch Panel **1.9.4** без входа принимает из git только адрес GitHub (почта Google → «Нужно войти в GitHub.», предупреждение и «не аккаунт GitHub» в строке автора); в `rules/GEMINI.template.md` раздел **Git**: агент не меняет `git config`, не берёт имя/почту Google и не делает commit без адреса `…@users.noreply.github.com`; README и промпты установки советуют «Войти в GitHub» и адрес noreply |
 | 3.16.0 / 1.9.0 | Ускорение установки в 3–5× (1-запросный batch Marketplace metadata, 4-поточная загрузка VSIX, батч-регистрация шрифтов Aster по ≤20 TTF на процесс, SHA-256 переиспользование Git Branch Panel, commit-pinned кэш ZIP в `bootstrap.ps1`), фирменный терминал **MANCHO SETTING ANTIGRAVITY** с прогресс-баром, кэш-баст CDN в README (`?t=...` + `Cache-Control: no-cache`), **1-разовая официальная авторизация GitHub через браузер** (`gh auth login` → Windows Credential Manager + глобальный `id+login@users.noreply.github.com` + `github-account.json`, сохраняемый при рестартах и Command 1), **GitHub MCP без Docker** (`workstation-github-mcp.mjs`), интерактивная привязка `default-repo.json`, строгая изоляция только Antigravity IDE (`product.json` + изоляция `agent-browser`), **Git Branch Panel 1.10.0** (2 вызова `git.exe`, `--porcelain=v2`, 0-spawn `.git/config` + канонизация 8.3 путей `realpathSync.native`, `NOISE` для Next.js/Turbo/Vercel, нативный Diff View, стиль последних 5 коммитов + LRU-кэш + `↻`, защита командного `main`, Auto-Stash Pull, 1-клик `default-repo`, подхват `github-account.json`), **Workstation Stability 1.4.4** (пауза `jelly-patch` на blur + 30fps throttle, `workbench-ui` backoff 6s), Next.js/React ключи в `settings.json` (286), Cloudflare Worker Edge Cache (`X-Cache: MISS/HIT/BYPASS`) |
+| 3.19.0 / 2.0.0 | Большая переработка 30.11.2026: Aster 2.0 — 22 настоящие темы IDE (+5 тёмных, +5 светлых), миграция 1.x, картинки «Подробностей» RU/EN/TJ; удалены Jelly Cursor («установка повреждена»), Oxc, Path/npm Intellisense, Import Cost; исправлен автоимпорт (маски dist/build/out); Stability 1.5.0 без фонового updater и патчей чужих расширений; IDE 2.7.0/2.6.0 сняты; bootstrap без вопросов, удаляет скачанные файлы, бэкапы ограничены 3 копиями; архив установки 20.9 → 10.1 МБ. Проверено в Linux-сборке IDE 2.9.0 под xvfb. |
 | 3.17.0 / 1.10.1 | **Git Branch Panel 1.12.1**: единая компактная карточка репозитория и автора (дублирующий footer удалён), чёткие inline SVG-иконки, кнопка **`↻`** в заголовке `GitHub` (`syncFromGitHub` с `git fetch --all --prune`) и явное подтверждение у кнопки обновления в карточке; исправлена работа в Windows ConPTY / MSYS2 `UCRT64` (пауза 300 мс после инициализации свежего терминала чтобы не терялась первая буква `git`/`npm`, учёт `lastCwd` без лишнего `cd`, завершение `waitForEnd` по `event.terminal` и EOF потока, мгновенный автопереход на нативный `git.exe` при `exit 127` / `command not found`, таймаут видимого `fetch` 60 с); быстрый запуск **`npm-скриптов`** (`NPM_SHELL_INTEGRATION_WAIT_MS=700` + кэш отсутствия shell integration → 0 мс для последующих скриптов, 0 мс ручной Refresh, ранняя остановка `collectOutput` сразу после обнаружения URL, автоматический baseline-aware loopback TCP-зонд для dev-серверов даже без shell integration, расширенный `findLocalUrl` и очистка таймеров `restart()`/`dispose()`); пауза 20 с фонового опроса при неактивном окне IDE (`window.state.focused`), закрытие `outputChannel`, лимит `repositoryAuthors` (≤100); умный diff+AI-анализатор с таймаутом 15 с. **Workstation Stability 1.4.6 + Aster Atelier 1.10.1 + Calm TypeScript 3.5.1**: 12 тем (One Dark Obsidian/Carbon, Latte Mist/Cream), разделение `functionCall`/`library`, HTTPS-картинки Details, автоочистка зависших/битых lock-файлов (`maintenance.lock`, `install.lock`, `aster-application-scope-*.lock`) после сбоев и перезагрузок, остановка дочернего процесса `gallery-updates` и очистка `.tmp` при dispose, лимит `reviewNotices` (≤32), дедупликация OutputChannel в `profile.cjs`, `WeakSet` + защищённый `setDecorations` + сериализованный `resetManagedSettings` в Calm TypeScript |
 
 Все версии проверены GitHub Actions (Setup checks, Native Windows IDE smoke,
@@ -230,7 +219,7 @@ Aster actual Antigravity appearance, Verify Aster VSIX build).
 - `npm test` — основной набор (`node:test`). Node 24 в облачной сессии —
   `/opt/nvm/versions/node/v24.22.3/bin` (по умолчанию стоит 22). С 3.11.0 `lib/paths.js` на
   не-Windows использует обычные пути, поэтому в Linux падает только **~16
-  тестов**, которым нужен Windows (`powershell.exe`, `tar.exe`, реестр).
+  тестов**, которым нужен Windows (в 3.19.0 — 18) (`powershell.exe`, `tar.exe`, реестр).
   Правильная проверка — сравнить список падений до и после правок. Настоящая
   проверка Windows — в GitHub Actions после push. `pwsh` в облаке нет: код
   `.ps1` проверяется только в Actions.
@@ -269,12 +258,14 @@ Aster actual Antigravity appearance, Verify Aster VSIX build).
 pipe нет, поэтому такого зависания у него не было; в худшем случае разрешения
 агента применялись после следующего закрытия IDE.
 
-## 7. Версии IDE: 2.9.0, 2.8.0, 2.7.0, 2.6.0 и универсальная поддержка будущих версий
+## 7. Версии IDE: 2.9.0, 2.8.0 и универсальная поддержка будущих версий
+
+С setup **3.19.0** по просьбе пользователя 2.7.0 и 2.6.0 удалены из каталога, `$IdeVersions`, `SUPPORTED_IDE_VERSIONS`, `IDE_VERSIONS` (macOS) и smoke-матрицы; bootstrap распознаёт их как `recognized` и просит обновить IDE. Ниже — история аудита.
 
 С setup **3.15.0** в каталоге проверены **четыре** официальные версии: **2.9.0** (рекомендуемая, `2.9.0-4671306730438656`, commit `021820754b38bd33967f549fa46e3962c493e320`, VS Code `1.107.0`, `main.js` SHA-256 `a1a3ac64…` одинаковый на x64 и ARM64, схема `unified_state_sync.proto` байт-в-байт `b70f135c…`), **2.8.0**, **2.7.0** и **2.6.0**.
 
 Кроме того, с **3.15.0** установщик рассчитан на **любую будущую или другую версию Antigravity IDE** по трёхуровневой модели:
-1. **`tested`** (каталог `config/native-compatibility.json` — 2.9.0, 2.8.0, 2.7.0, 2.6.0 × x64/ARM64): полная установка и native `state.vscdb`.
+1. **`tested`** (каталог `config/native-compatibility.json` — 2.9.0 и 2.8.0 × x64/ARM64): полная установка и native `state.vscdb`.
 2. **`schema-verified`** (любая будущая/другая версия, чей `resources/app/out/main.js` содержит байт-в-байт ту же схему `unified_state_sync.proto` без конфликтующих копий): автоматическая полная установка **включая** native `state.vscdb` и rollback.
 3. **`portable-fallback`** (`--allow-portable-fallback`, передаётся из `scripts/bootstrap.ps1` для КОД 1/2): если Google изменит формат `state.vscdb` в будущей версии, установщик **не останавливается**, а безопасно пропускает только прямые записи в `state.vscdb` и ставит весь портативный профиль (настройки, клавиши, расширения, шрифты, правила, skills, MCP, браузер). Подменённый `main.js` известной версии (`BUNDLE_HASH_MISMATCH`) и битый `product.json` по-прежнему жёстко отклоняются до любых записей.
 
@@ -325,7 +316,7 @@ pipe нет, поэтому такого зависания у него не б�
 
 ## 8. Известные слабые места (не исправлены)
 
-Исправлены в 3.11.0–3.13.0: PAUSED показывает процесс и спрашивает Y/N; Stability
+Исправлены в 3.11.0–3.19.0: IDE закрывается без вопроса; Stability
 Helper 1.3.29+ восстанавливает управляемое значение, вернувшееся к default
 (один раз на запрос, `editorProfileRestored`); с 3.13.0 `updateMcpConfig`
 безопасно удаляет setup-owned `sequential-thinking` (сохраняя личный сервер
@@ -335,6 +326,7 @@ Helper 1.3.29+ восстанавливает управляемое значе�
 - **Не проверено в живой IDE на Windows:** shell integration Git Bash
   (`--login -i`) для терминалов `GitHub` и `npm: …` — при её отсутствии
   работают запасные пути (фоновый git, `sendText`) без поиска адреса.
+- **Не проверено на Windows-ПК пользователя (3.19.0):** bootstrap без вопросов, удаление скачанных файлов, вход GitHub — проверяются только тестами и GitHub Actions; Aster 2.0 и Stability 1.5.0 проверены в Linux-сборке IDE 2.9.0 под xvfb.
 - **Подсветка unicode:** слово только из «похожих» кириллических букв (`с`,
   `бо`) в JSX-тексте будет подсвечено.
 

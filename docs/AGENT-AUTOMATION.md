@@ -141,7 +141,7 @@ Official Antigravity IDE 2.9.0 (build `2.9.0-4671306730438656`, commit `02182075
 - Native `out/main.js` SHA-256 of the installed x64 and ARM64 IDE (identical bytes across both architectures, measured by installing the official installers on GitHub-hosted `windows-2022` and `windows-11-arm` runners): `a1a3ac642d3f01d2695280b8867fb8ce29f1212a6f51da120650d388dd3df437`
 - Native embedded file descriptor: unchanged, SHA-256 `b70f135c55d53617098087edd2da6ae2cbf306b923c8a699b0ee36b4a76c5149` (`ussSchemaExactMatch: true` on both x64 and ARM64). `workbench.html` under `resources/app/out/vs/code/electron-browser/workbench/` and `product.json` (`nameShort: "Antigravity IDE"`, `dataFolderName: ".antigravity-ide"`, `applicationName: "antigravity-ide"`) remain unchanged.
 
-Earlier IDE builds (2.5.5, 2.5.2, 2.1.1) were removed from the catalog in setup 3.1.0. Setup 3.15.0 pins four audited versions in the catalog: 2.9.0 (recommended download), 2.8.0, 2.7.0 and 2.6.0, and supports any future/unlisted Antigravity IDE release via cryptographic `schema-verified` detection with safe `portable-fallback` when native schemas change. The 2.5.5 hashes above remain as history only.
+Earlier IDE builds (2.5.5, 2.5.2, 2.1.1) were removed from the catalog in setup 3.1.0. Setup 3.15.0 pinned four audited versions (2.9.0, 2.8.0, 2.7.0, 2.6.0); setup 3.19.0 keeps only 2.9.0 (recommended download) and 2.8.0 in the catalog (the 2.7.0 and 2.6.0 records below are history), and supports any future/unlisted Antigravity IDE release via cryptographic `schema-verified` detection with safe `portable-fallback` when native schemas change. The 2.5.5 hashes above remain as history only.
 
 ## Executed validation and reproduction
 

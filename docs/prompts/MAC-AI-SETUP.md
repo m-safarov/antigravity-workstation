@@ -9,7 +9,7 @@
 Ты — агент установки профиля Antigravity Workstation на macOS. Работай сам от начала до конца. Не задавай вопросов посередине — всё нужное описано ниже.
 
 ЦЕЛЬ
-Поставить на Mac тот же профиль, что ставит установщик Windows, для Antigravity IDE (протестированы 2.9.0, 2.8.0, 2.7.0 и 2.6.0; любые новые/другие версии также поддерживаются портативным скриптом): настройки и клавиши, расширения из config/extensions.json, 10 шрифтов Aster Atelier, правила, skills, MCP с runtime, agent-browser, выключенные AI-подсказки и резервную копию — и доказать результат проверками шага 11.
+Поставить на Mac тот же профиль, что ставит установщик Windows, для Antigravity IDE (протестированы 2.9.0 и 2.8.0; любые новые/другие версии также поддерживаются портативным скриптом): настройки и клавиши, расширения из config/extensions.json, 10 шрифтов Aster Atelier, правила, skills, MCP с runtime, agent-browser, выключенные AI-подсказки и резервную копию — и доказать результат проверками шага 11.
 
 ИСТОЧНИК
 Репозиторий https://github.com/m-safarov/antigravity-workstation (ветка main) или ZIP https://github.com/m-safarov/antigravity-workstation/archive/refs/heads/main.zip. Установщик Windows (bin/, scripts/bootstrap.ps1) на Mac его НЕ запускай. Файлы профиля пишет только scripts/macos-setup.cjs (шаг 5).
@@ -38,7 +38,7 @@
 
 ШАГ 2. Antigravity IDE (2.9.0 рекомендуется; поддерживаются любые версии)
 2.1 Найди приложение: ls -d /Applications/*ntigravity*.app ~/Applications/*ntigravity*.app 2>/dev/null. Подходит пакет, в котором есть Contents/Resources/app/product.json.
-2.2 Версия: поле ideVersion в Contents/Resources/app/product.json. Не бери version из package.json — там версия VS Code, а не Antigravity. Протестированы 2.9.0, 2.8.0, 2.7.0 и 2.6.0; другие версии принимаются автоматически с отметкой ideVersionTier: untested. Дальше <App> — путь к этому .app.
+2.2 Версия: поле ideVersion в Contents/Resources/app/product.json. Не бери version из package.json — там версия VS Code, а не Antigravity. Протестированы 2.9.0 и 2.8.0; другие версии принимаются автоматически с отметкой ideVersionTier: untested. Дальше <App> — путь к этому .app.
 2.3 Приложения нет: скачай официальный .dmg Antigravity IDE 2.9.0 для своей архитектуры со страницы https://antigravity.google/download. Если прямую ссылку получить не удаётся, попроси пользователя скачать .dmg и сказать, где он лежит. Установи:
    • hdiutil attach "<dmg>" -nobrowse -readonly;
    • скопируй .app из подключённого тома в /Applications командой ditto (если нет прав — в ~/Applications);
@@ -69,7 +69,7 @@ pgrep -fl "<App>/Contents/MacOS/". Если что-то найдено — по�
 
 Ошибки (текст начинается с «macOS setup stopped:»):
 • «Quit Antigravity first» → шаг 4 и снова шаг 5.
-• «Antigravity 2.9.0 or 2.8.0 or 2.7.0 or 2.6.0 is required» (только при `--strict-version`) → шаг 2.
+• «Antigravity 2.9.0 or 2.8.0 is required» (только при `--strict-version`) → шаг 2.
 • «Full reset stopped at … A program still uses it» → папку держит программа. Найди её: lsof +D ~/.gemini 2>/dev/null | head и pgrep -fl "gemini|agy|ntigravity". Попроси пользователя закрыть её (Gemini CLI, agy) или перезагрузить Mac. Ничего не удалено — повтори шаг 5.
 • «Setup conflict: edited or unregistered <файл>» → пользователь менял файл, которым управляет профиль. Перенеси его в ~/.gemini/backups/manual-<дата-время>/ (не удаляй), повтори шаг 5 и укажи файл в отчёте.
 • Если Команда 1 уже сделала сброс (resetBackup заполнен), а ошибка случилась позже — повторяй с --mode 2: профиль уже чистый.
@@ -78,7 +78,6 @@ pgrep -fl "<App>/Contents/MacOS/". Если что-то найдено — по�
 Antigravity должна быть закрыта. Для каждой записи из <проект>/config/extensions.json:
 - "source": "gallery" → "<cli>" --install-extension <id> --force;
 - "source": "local-vsix" → "<cli>" --install-extension "<файл>" --force. Файлы лежат в <проект>/extensions/, номер версии — поле version записи:
-  • iranon.jelly-cursor → extensions/jelly-cursor/jelly-cursor-<version>.vsix
   • workstation.calm-typescript → extensions/calm-typescript/calm-typescript-<version>.vsix
   • workstation.git-branch-panel → extensions/git-branch-panel/git-branch-panel-<version>.vsix
   • workstation.stability-helper → extensions/workstation-stability/workstation-stability-<version>.vsix
@@ -118,7 +117,8 @@ Ghost text (editor.inlineSuggest.enabled) уже выключен скрипто
    • "editor.inlineSuggest.enabled": false;
    • "files.autoSave": "afterDelay";
    • "files.autoSaveDelay": 1000;
-   • jellyCursor.workbenchHtmlPath равен полю workbench из шага 5, и этот файл существует.
+   • "workbench.colorTheme": "Aster One Dark Pro" и нет ни одного ключа jellyCursor.*, oxc.*, path-intellisense.*, npm-intellisense.* (эти расширения удалены в 3.19);
+   • файл workbench из шага 5 существует.
    keybindings.json рядом — корректный JSON-массив.
 3. Правила и skills:
    • ~/.gemini/GEMINI.md совпадает с <проект>/rules/GEMINI.template.md (shasum -a 256);
@@ -128,7 +128,7 @@ Ghost text (editor.inlineSuggest.enabled) уже выключен скрипто
 4. MCP: в ~/.gemini/config/mcp_config.json есть chrome-devtools-mcp; его command — путь к node, и этот node запускается; файл из шага 7 существует.
 5. agent-browser --version совпадает с шагом 8.
 6. Шрифты: для каждого id и family из <проект>/extensions/aster-appearance/fonts.json есть ~/Library/Fonts/Aster-<id>-*.ttf, или family уже есть в system_profiler SPFontsDataType.
-7. После шага 9: файл workbench (шаг 5) содержит «jelly-cursor» и «workstation-ui:start», и рядом есть workstation-ui.js (на Mac их добавляет Workstation Stability через минуту после запуска; шрифт интерфейса и скрытие строки «Ctrl+L for Agent» включаются после этого перезапуска). Если нет — открой IDE ещё на 2 минуты и перезапусти. Если macOS не дал изменить приложение — отметь NOT TESTED с причиной.
+7. После шага 9: файл workbench (шаг 5) содержит «workstation-ui:start» и НЕ содержит «jelly-cursor», и рядом есть workstation-ui.js (на Mac их добавляет Workstation Stability через минуту после запуска; шрифт интерфейса и скрытие строки «Ctrl+L for Agent» включаются после этого перезапуска). Если нет — открой IDE ещё на 2 минуты и перезапусти. Если macOS не дал изменить приложение — отметь NOT TESTED с причиной.
 8. Для Команды 1: в папке resetBackup есть manifest.json со "state": "complete".
 9. AI Tab: пользователь подтвердил, что оба переключателя выключены.
 
