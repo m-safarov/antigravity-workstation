@@ -2,7 +2,7 @@
   "name": "git-branch-panel",
   "displayName": "Git Branch Panel",
   "description": "Панели Проводника. GitHub: создать репозиторий и подключить его к GitHub, Commit, Push, Pull и ветки от имени владельца репозитория; каждая команда git видна в терминале Git Bash. npm-скрипты: npm run dev и другие скрипты package.json одним щелчком в терминале со ссылкой на сервер.",
-  "version": "1.15.0",
+  "version": "1.15.1",
   "publisher": "workstation",
   "engines": {
     "vscode": "^1.80.0"
@@ -91,6 +91,16 @@
         "icon": "$(debug-restart)"
       },
       {
+        "command": "workstationNpmScripts.pin",
+        "title": "%npmScripts.pin%",
+        "icon": "$(pin)"
+      },
+      {
+        "command": "workstationNpmScripts.unpin",
+        "title": "%npmScripts.unpin%",
+        "icon": "$(pinned)"
+      },
+      {
         "command": "workstationNpmScripts.openUrl",
         "title": "%npmScripts.openUrl%",
         "icon": "$(link-external)"
@@ -112,26 +122,44 @@
       "view/item/context": [
         {
           "command": "workstationNpmScripts.run",
-          "when": "view == workstationNpmScripts && viewItem == script",
+          "when": "view == workstationNpmScripts && viewItem =~ /^script(\\.pinned)?$/",
           "group": "inline"
         },
         {
           "command": "workstationNpmScripts.openUrl",
-          "when": "view == workstationNpmScripts && viewItem == serving",
+          "when": "view == workstationNpmScripts && viewItem =~ /^serving(\\.pinned)?$/",
           "group": "inline@1"
         },
         {
           "command": "workstationNpmScripts.restart",
-          "when": "view == workstationNpmScripts && viewItem =~ /^(running|serving)$/",
+          "when": "view == workstationNpmScripts && viewItem =~ /^(running|serving)(\\.pinned)?$/",
           "group": "inline@2"
         },
         {
           "command": "workstationNpmScripts.stop",
-          "when": "view == workstationNpmScripts && viewItem =~ /^(running|serving)$/",
+          "when": "view == workstationNpmScripts && viewItem =~ /^(running|serving)(\\.pinned)?$/",
           "group": "inline@3"
+        },
+        {
+          "command": "workstationNpmScripts.pin",
+          "when": "view == workstationNpmScripts && viewItem =~ /^(script|running|serving)$/",
+          "group": "navigation"
+        },
+        {
+          "command": "workstationNpmScripts.unpin",
+          "when": "view == workstationNpmScripts && viewItem =~ /^(script|running|serving)\\.pinned$/",
+          "group": "navigation"
         }
       ],
       "commandPalette": [
+        {
+          "command": "workstationNpmScripts.pin",
+          "when": "false"
+        },
+        {
+          "command": "workstationNpmScripts.unpin",
+          "when": "false"
+        },
         {
           "command": "workstationNpmScripts.run",
           "when": "false"

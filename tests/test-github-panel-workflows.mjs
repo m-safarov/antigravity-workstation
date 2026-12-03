@@ -70,6 +70,88 @@ function loadPanel(repo, language = 'ru') {
 const errors = h => h.messages.filter(message => message.type === 'notice' && message.level === 'error');
 const lastState = h => h.messages.filter(message => message.type === 'state').at(-1).state;
 
+test('Idle refresh backs off while visible and restarts immediately after an explicit refresh', async () => {
+  const panel = new GithubPanelProvider({ window: { state: { focused: true } } }, {});
+  panel.view = { visible: true };
+  let reads = 0;
+  panel.sendState = () => { reads++; };
+  const tick = () => panel.handleMessage({ command: 'refresh', background: true });
+  for (let i = 0; i < 13; i++) await tick();
+  assert.equal(reads, 4, 'poll on ticks 1, 3, 7 and 13');
+  await panel.handleMessage({ command: 'refresh' });
+  await tick();
+  assert.equal(reads, 6);
+  panel.view.visible = false;
+  for (let i = 0; i < 6; i++) await tick();
+  panel.view.visible = true;
+  panel.vscode.window.state.focused = false;
+  for (let i = 0; i < 6; i++) await tick();
+  assert.equal(reads, 6, 'hidden or unfocused views do not start Git');
+});
+
+test('Selected commits preserve unrelated staged content on unborn and existing branches and exclude late files', async t => {
+  const f = fixture(t);
+  const initial = path.join(f.base, 'initial');
+  fs.mkdirSync(initial);
+  git(initial, 'init', '-b', 'main');
+  git(initial, 'config', 'user.name', 'Panel Test');
+  git(initial, 'config', 'user.email', 'panel@example.invalid');
+  fs.writeFileSync(path.join(initial, 'other.txt'), 'staged version');
+  git(initial, 'add', '--', 'other.txt');
+  fs.writeFileSync(path.join(initial, 'other.txt'), 'working version');
+  fs.writeFileSync(path.join(initial, 'pick[1].txt'), 'selected');
+  const h = loadPanel(initial);
+  await h.send({ command: 'commit', message: 'initial', files: ['pick[1].txt'] });
+  assert.deepEqual(errors(h), []);
+  assert.equal(git(initial, 'ls-tree', '-r', '--name-only', 'HEAD'), 'pick[1].txt');
+  assert.equal(git(initial, 'show', ':other.txt'), 'staged version');
+  assert.equal(fs.readFileSync(path.join(initial, 'other.txt'), 'utf8'), 'working version');
+
+  const next = loadPanel(f.repo);
+  fs.writeFileSync(path.join(f.repo, 'base.txt'), 'selected');
+  const requireIdentity = next.provider.requireIdentity.bind(next.provider);
+  next.provider.requireIdentity = async (...args) => {
+    fs.writeFileSync(path.join(f.repo, 'late.txt'), 'new staged content');
+    git(f.repo, 'add', '--', 'late.txt');
+    fs.writeFileSync(path.join(f.repo, 'secret.key'), 'fixture');
+    return requireIdentity(...args);
+  };
+  await next.send({ command: 'commit', message: 'all files in snapshot', files: ['base.txt'] });
+  assert.deepEqual(errors(next), []);
+  assert.equal(git(f.repo, 'ls-tree', '-r', '--name-only', 'HEAD'), 'base.txt');
+  assert.equal(git(f.repo, 'diff', '--cached', '--name-only'), 'late.txt');
+
+  git(initial, 'mv', '--', 'pick[1].txt', 'renamed.txt');
+  await h.send({ command: 'commit', message: 'rename', files: ['renamed.txt'] });
+  assert.deepEqual(errors(h), []);
+  assert.equal(git(initial, 'ls-tree', '-r', '--name-only', 'HEAD'), 'renamed.txt');
+  assert.equal(git(initial, 'show', ':other.txt'), 'staged version');
+});
+
+test('Failed git status keeps the previous snapshot, blocks actions and recovers on refresh', async t => {
+  const f = fixture(t);
+  fs.writeFileSync(path.join(f.repo, 'pending.txt'), 'pending');
+  const h = loadPanel(f.repo, 'en');
+  assert.equal(h.provider.lastRefreshTiming, null);
+  await h.send({ command: 'ready' });
+  const timing = h.provider.lastRefreshTiming;
+  assert.ok(timing.durationMs >= 0 && Number.isFinite(Date.parse(timing.measuredAt)));
+  const index = path.join(f.repo, '.git/index');
+  const validIndex = fs.readFileSync(index);
+  fs.writeFileSync(index, 'invalid index for test');
+  await h.send({ command: 'refresh' });
+  assert.equal(lastState(h).stale, true);
+  assert.match(lastState(h).error, /git status/);
+  assert.equal(lastState(h).changedFiles[0].file, 'pending.txt');
+  assert.equal(h.provider.lastRefreshTiming, timing);
+  await h.send({ command: 'newBranch', name: 'should-be-blocked' });
+  assert.match(errors(h).at(-1).text, /git status/);
+  assert.equal(git(f.repo, 'branch', '--show-current'), 'main');
+  fs.writeFileSync(index, validIndex);
+  await h.send({ command: 'refresh' });
+  assert.equal(lastState(h).error, null);
+});
+
 test('Commit takes only the ticked files under the GitHub noreply identity; Push sends them; the global config is untouched', async t => {
   const f = fixture(t);
   useGitHubUrl(f.repo, f.remote);
@@ -257,6 +339,28 @@ test('A newer GitHub push after the confirmation survives the delete lease', asy
   assert.ok(h.messages.some(message => message.level === 'warn' && /stale info|rejected/i.test(message.text)));
 });
 
+test('Conditional local deletion retains newer commits and a branch opened in another worktree during confirmation', async t => {
+  const f = fixture(t), h = loadPanel(f.repo, 'en');
+  git(f.repo, 'branch', 'concurrent');
+  git(f.repo, 'commit', '--allow-empty', '-m', 'concurrent change');
+  const newer = git(f.repo, 'rev-parse', 'HEAD');
+  h.vscode.window.showWarningMessage = async (_message, _options, button) => {
+    git(f.repo, 'update-ref', 'refs/heads/concurrent', newer);
+    return button;
+  };
+  await h.send({ command: 'deleteBranches', scope: 'local', branches: ['concurrent'] });
+  assert.equal(git(f.repo, 'rev-parse', 'concurrent'), newer);
+  assert.match(h.messages.find(message => message.level === 'warn').text, /expected/);
+
+  h.vscode.window.showWarningMessage = async (_message, _options, button) => {
+    git(f.repo, 'worktree', 'add', path.join(f.base, 'new worktree'), 'concurrent');
+    return button;
+  };
+  await h.send({ command: 'deleteBranches', scope: 'local', branches: ['concurrent'] });
+  assert.equal(git(f.repo, 'rev-parse', 'concurrent'), newer);
+  assert.match(h.messages.filter(message => message.level === 'warn').at(-1).text, /worktree/);
+});
+
 test('Switch never asks to push: colliding changes are kept aside and return when switching back', async t => {
   const f = fixture(t); git(f.repo, 'switch', '-c', 'other');
   fs.writeFileSync(path.join(f.repo, 'base.txt'), 'other branch\n'); git(f.repo, 'add', '.'); git(f.repo, 'commit', '-m', 'other');
@@ -425,6 +529,19 @@ test('Live webview refresh keeps unticked files, the chosen source branch and co
   document.getElementById('conflictList').querySelectorAll('select')[0].value = 'theirs';
   context.renderConflicts(['file.ts']);
   assert.equal(document.getElementById('conflictList').querySelectorAll('select')[0].value, 'theirs');
+});
+
+test('Branch options retain their DOM nodes on file-only refresh and rebuild when branches change', () => {
+  const { context, document } = loadView();
+  const state = { cwd: '/repo', root: '/repo', isRepo: true, branch: 'main', defaultBranch: 'main',
+    branches: [{ name: 'main', isDefault: true }], changedFiles: [], conflicts: [] };
+  context.applyState(state);
+  const select = document.getElementById('branchSelect');
+  const original = select.options[0];
+  context.applyState({ ...state, ahead: 1, changedFiles: [{ file: 'a.txt', status: '??' }] });
+  assert.equal(select.options[0], original);
+  context.applyState({ ...state, branches: [...state.branches, { name: 'feature' }] });
+  assert.deepEqual(select.options.map(option => option.value), ['main', 'feature']);
 });
 
 test('Push is enabled only when there is something to push and GitHub is not ahead', () => {

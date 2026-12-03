@@ -16,6 +16,7 @@ let hideWhenPointerLeaves = false;
 let state = null;
 let busy = false;
 let renderedFilesKey = '';
+let renderedBranchesKey = '';
 let activeSuggestion = '';
 let activeSuggestionSource = 'none';
 let activeSuggestionLoadingAi = false;
@@ -541,9 +542,14 @@ function applyState(next) {
     }
     updateChangedFiles(next.changedFiles);
     updatePush(next);
-    updateBranchLists(next);
+    const branchesKey = JSON.stringify([next.root, next.branch, next.defaultBranch, next.upstreamRemote,
+      next.upstreamBranch, next.branches, next.remoteBranches]);
+    if (branchesKey !== renderedBranchesKey) {
+      updateBranchLists(next);
+      updateDeleteList(next.branches, next.branch);
+      renderedBranchesKey = branchesKey;
+    }
     updateConflicts(next);
-    updateDeleteList(next.branches, next.branch);
     scheduleCommitSuggestion();
   }
   renderControls();

@@ -284,15 +284,27 @@ async function readUpstream(cwd) {
 }
 
 async function listWorktrees(cwd) {
-  const output = await runGit(['worktree', 'list', '--porcelain'], cwd).catch(() => '');
+  const output = await runGit(['worktree', 'list', '--porcelain', '-z'], cwd, { raw: true });
   const byBranch = new Map();
   let currentPath = '';
-  for (const line of output.split(/\r?\n/)) {
+  for (const line of output.split('\0')) {
     if (line.startsWith('worktree ')) {
-      currentPath = line.slice('worktree '.length).trim();
+      currentPath = line.slice('worktree '.length);
     } else if (line.startsWith('branch refs/heads/') && currentPath) {
       byBranch.set(line.slice('branch refs/heads/'.length).trim(), currentPath);
-    } else if (!line.trim()) {
+    } else if (line === 'detached' && currentPath) {
+      // A rebase or bisect detaches HEAD while still reserving its original branch.
+      const gitDir = await runGit(['rev-parse', '--absolute-git-dir'], currentPath);
+      for (const name of ['rebase-merge/head-name', 'rebase-apply/head-name', 'BISECT_START', 'rebase-merge/update-refs']) {
+        let contents;
+        try { contents = fs.readFileSync(path.join(gitDir, name), 'utf8'); }
+        catch (error) { if (error.code === 'ENOENT') continue; throw error; }
+        for (const ref of contents.trim().split(/\r?\n/)) {
+          if (ref.startsWith('refs/heads/')) byBranch.set(ref.slice('refs/heads/'.length), currentPath);
+          else if (name === 'BISECT_START' && ref) byBranch.set(ref, currentPath);
+        }
+      }
+    } else if (!line) {
       currentPath = '';
     }
   }
@@ -439,7 +451,7 @@ async function collectState(cwd) {
     fastConfig ? Promise.resolve(fastConfig.originUrl) : readOriginUrl(cwd),
     fastConfig ? Promise.resolve(fastConfig.remotes) : readRemotes(cwd),
     readRefs(cwd),
-    runGit(['--no-optional-locks', 'status', '--porcelain=v2', '--branch', '-z', '--untracked-files=all'], cwd, { raw: true }).catch(() => ''),
+    runGit(['--no-optional-locks', 'status', '--porcelain=v2', '--branch', '-z', '--untracked-files=all'], cwd, { raw: true }).catch(() => null),
   ]);
   if (!location) {
     state.error = tr('Эта папка не подключена к Git.', 'This folder is not a Git repository.');
@@ -453,6 +465,11 @@ async function collectState(cwd) {
   state.remotes = remotes.length ? remotes : (remote ? ['origin'] : []);
   state.isGitHub = gh !== null;
   Object.assign(state, readOperation(state.gitDir));
+  if (statusRaw === null) {
+    state.stale = true;
+    state.error = tr('Не удалось прочитать git status. Обнови панель.', 'Could not read git status. Refresh the panel.');
+    return state;
+  }
 
   const parsedStatus = parsePorcelainV2Z(statusRaw);
   const changedFiles = parsedStatus.changedFiles;

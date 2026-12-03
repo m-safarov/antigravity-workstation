@@ -60,6 +60,7 @@ function fakeVscode(dirs, options = {}) {
   };
   const vscode = {
     EventEmitter,
+    RelativePattern: class { constructor(base, pattern) { this.base = base; this.pattern = pattern; } },
     TreeItem: class { constructor(label, collapsibleState) { this.label = label; this.collapsibleState = collapsibleState; } },
     ThemeIcon: class { constructor(id) { this.id = id; } },
     TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },
@@ -68,6 +69,13 @@ function fakeVscode(dirs, options = {}) {
     commands: { registerCommand: (id, callback) => { commands[id] = callback; return { dispose() {} }; } },
     workspace: {
       workspaceFolders: dirs.map(dir => ({ name: path.basename(dir), uri: { fsPath: dir } })),
+      async findFiles(include, exclude) {
+        const matches = [];
+        for await (const file of fs.promises.glob(include.pattern, { cwd: include.base, exclude: [exclude] })) {
+          matches.push({ fsPath: path.join(include.base, file) });
+        }
+        return matches;
+      },
       createFileSystemWatcher: pattern => {
         const watcher = { pattern, handlers: {}, dispose() {} };
         for (const kind of ['Create', 'Change', 'Delete']) watcher['onDid' + kind] = listener => { watcher.handlers[kind] = listener; return { dispose() {} }; };
@@ -172,6 +180,96 @@ test('One package lists its scripts at the top with the command as description; 
   assert.deepEqual(await none.view.getChildren(), []);
   const manifest = require(path.join(panelRoot, 'package.json'));
   assert.ok(manifest.contributes.viewsWelcome.some(entry => entry.view === 'workstationNpmScripts'));
+});
+
+test('A root script and its declared workspace scripts run in their own package directories', async t => {
+  const root = folder(t, {
+    'package.json': { scripts: { start: 'node .' }, workspaces: ['apps/*', 'packages/**', 'packages/ui', '!packages/archive', '../*'] },
+    'apps/web/package.json': { scripts: { build: 'vite build' } },
+    'packages/ui/package.json': { scripts: { test: 'vitest' } },
+    'packages/ui/nested/package.json': { scripts: { check: 'tsc' } },
+    'packages/archive/package.json': { scripts: { old: 'echo old' } },
+    'packages/ui/node_modules/dep/package.json': { scripts: { ignored: 'echo ignored' } },
+    'unrelated/package.json': { scripts: { ignored: 'echo ignored' } },
+  });
+  const h = openView([root], { npmOptions: { freshTerminalSettleMs: 0 } });
+  t.after(h.dispose);
+  const [start, workspaces] = await h.view.getChildren();
+  assert.equal(start.name, 'start');
+  assert.equal(workspaces.kind, 'workspaces');
+  const groups = await h.view.getChildren(workspaces);
+  assert.deepEqual(groups.map(group => group.pkg.label), ['apps/web', 'packages/ui', 'packages/ui/nested']);
+  const [build] = await h.view.getChildren(groups[0]);
+  await h.commands['workstationNpmScripts.run'](build);
+  assert.equal(h.terminals[0].options.cwd, path.join(root, 'apps', 'web'));
+  assert.deepEqual(h.terminals[0].executed, ['npm run build']);
+  fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ workspaces: { packages: ['apps/*'] } }));
+  h.view.refreshNow();
+  const refreshed = await h.view.getChildren();
+  assert.deepEqual(refreshed.map(group => group.pkg.label), ['unrelated', 'apps/web'], 'a root without scripts keeps its direct packages and adds declared nested packages');
+});
+
+test('A pin persists across reopening this workspace, supports running scripts, and can be removed', async t => {
+  const scripts = { dev: 'vite', test: 'vitest' };
+  const root = folder(t, { 'package.json': { scripts } });
+  const otherRoot = folder(t, { 'package.json': { scripts } });
+  const entries = new Map();
+  const workspaceState = { get: (key, fallback) => entries.get(key) ?? fallback, async update(key, data) { entries.set(key, data); } };
+  const options = { npmOptions: { workspaceState, freshTerminalSettleMs: 0 } };
+  const first = openView([root], options);
+  const { node } = await item(first, 'test');
+  await first.commands['workstationNpmScripts.pin'](node);
+  first.dispose();
+  const reopened = openView([root], options);
+  t.after(reopened.dispose);
+  const [testScript, dev] = await reopened.view.getChildren();
+  assert.equal(testScript.name, 'test');
+  assert.equal(reopened.view.getTreeItem(testScript).contextValue, 'script.pinned');
+  await reopened.commands['workstationNpmScripts.run'](testScript);
+  assert.equal(reopened.view.getTreeItem(testScript).contextValue, 'running.pinned');
+  const other = openView([otherRoot], options);
+  t.after(other.dispose);
+  assert.equal((await other.view.getChildren())[0].name, 'dev');
+  await reopened.commands['workstationNpmScripts.unpin'](testScript);
+  assert.equal(reopened.view.getTreeItem(testScript).contextValue, 'running');
+  assert.equal((await reopened.view.getChildren())[0].key, dev.key);
+  assert.deepEqual(entries.get('npmScriptFavorites'), []);
+});
+
+test('A terminal launch failure restores Run and allows a successful retry with either terminal API', async t => {
+  const root = folder(t, { 'package.json': { scripts: { build: 'vite build' } } });
+  for (const integrated of [true, false]) {
+    const h = openView([root], { integration: false, npmOptions: { integrationWaitMs: 0 } });
+    t.after(h.dispose);
+    const { node } = await item(h, 'build');
+    const terminal = h.vscode.window.createTerminal({ cwd: root, name: 'npm: build' });
+    h.vscode.window.createTerminal = () => terminal;
+    let attempts = 0;
+    const launch = line => {
+      if (++attempts === 1) throw new Error('shell rejected command');
+      assert.equal(line, 'npm run build');
+      return execution(line);
+    };
+    if (integrated) terminal.shellIntegration = { executeCommand: launch };
+    else terminal.sendText = launch;
+    await h.commands['workstationNpmScripts.run'](node);
+    assert.match(h.notices[0], /shell rejected command/);
+    assert.equal(h.view.getTreeItem(node).contextValue, 'script');
+    await h.commands['workstationNpmScripts.run'](node);
+    assert.equal(attempts, 2);
+    assert.equal(h.view.getTreeItem(node).contextValue, 'running');
+  }
+});
+
+test('Disposing a view while its terminal starts prevents a late command', async t => {
+  const root = folder(t, { 'package.json': { scripts: { build: 'vite build' } } });
+  const h = openView([root], { integration: false, npmOptions: { integrationWaitMs: 10 } });
+  const { node } = await item(h, 'build');
+  const pending = h.commands['workstationNpmScripts.run'](node);
+  h.dispose();
+  await pending;
+  assert.equal(h.view.runs.size, 0);
+  assert.deepEqual(h.terminals[0].sent, []);
 });
 
 test('A click runs npm run dev in its own terminal with the default profile, finds the address in coloured output and offers it once', async t => {

@@ -178,7 +178,7 @@ test('Commit and Push run visibly in one reused GitHub terminal; a tricky messag
   assert.equal(git(f.repo, 'log', '-1', '--format=%B'), message);
   assert.equal(git(f.repo, 'log', '-1', '--format=%an <%ae>'), `octocat <${NOREPLY}>`);
   assert.equal(fs.existsSync(path.join(f.repo, 'hacked')) || fs.existsSync(path.join(f.repo, 'hacked2')), false, 'the message never runs');
-  assert.deepEqual(window.lines.slice(0, 2), ['git add -A', 'git commit -m ' + quoteArg(message)]);
+  assert.deepEqual(window.lines.slice(0, 2), ['git --literal-pathspecs add --intent-to-add -- a.txt b.txt', 'git --literal-pathspecs commit --only -m ' + quoteArg(message) + ' -- a.txt b.txt']);
   await h.send({ command: 'push' });
   assert.equal(window.lines.at(-1), 'git push -u origin main');
   assert.equal(git(f.remote, 'log', '-1', '--format=%an <%ae>', 'main'), `octocat <${NOREPLY}>`);
@@ -222,7 +222,7 @@ test('Signed out, a Google address from the global git config never authors a co
   assert.equal(errors(h).at(-1).action, 'signIn');
   assert.match(errors(h).at(-1).details, /Someone Else <someone\.else@gmail\.com>/);
   assert.throws(() => git(f.repo, 'rev-parse', '--verify', 'HEAD'), 'nothing is committed');
-  assert.equal(window.lines.some(line => line.startsWith('git commit')), false);
+  assert.equal(window.lines.some(line => line.includes(' commit ')), false);
   assert.equal(fs.readFileSync(f.globalFile, 'utf8'), f.globalText, 'the global git config is never changed');
 });
 
@@ -252,7 +252,7 @@ test('Without shell integration git runs in the background, the command is logge
   assert.equal(git(f.repo, 'log', '-1', '--format=%s %ae'), 'background ' + NOREPLY);
   assert.deepEqual(window.lines, []);
   assert.deepEqual(window.terminals[0].sent, []);
-  assert.ok(h.logs.some(line => line.startsWith('git add -A (background')), h.logs.join('\n'));
+  assert.ok(h.logs.some(line => line.startsWith('git --literal-pathspecs add --intent-to-add -- a.txt (background')), h.logs.join('\n'));
   await h.send({ command: 'push' });
   assert.equal(window.terminals.length, 1, 'no new terminal and no second wait');
   assert.equal(git(f.remote, 'rev-parse', 'main'), git(f.repo, 'rev-parse', 'HEAD'));
@@ -299,7 +299,7 @@ test('Create repository: git init on main, a .gitignore and a first commit witho
   assert.equal(lastState(h).isRepo, false);
   await h.send({ command: 'initRepository' });
   assert.deepEqual(errors(h), []);
-  assert.deepEqual(window.lines, ['git init -b main', 'git add -A', "git commit -m 'Первый commit'"]);
+  assert.deepEqual(window.lines, ['git init -b main', 'git --literal-pathspecs add --intent-to-add -- .gitignore package.json', "git --literal-pathspecs commit --only -m 'Первый commit' -- .gitignore package.json"]);
   assert.equal(git(f.repo, 'branch', '--show-current'), 'main');
   assert.deepEqual(git(f.repo, 'ls-tree', '-r', '--name-only', 'HEAD').split('\n'), ['.gitignore', 'package.json']);
   assert.match(fs.readFileSync(path.join(f.repo, '.gitignore'), 'utf8'), /^node_modules\/$/m);

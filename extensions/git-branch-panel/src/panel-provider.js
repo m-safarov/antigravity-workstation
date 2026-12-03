@@ -205,6 +205,8 @@ class GithubPanelProvider {
     this.viewDisposables = [];
     this.busy = false;
     this.refreshTimer = null;
+    this.idlePollTicks = 1;
+    this.skipPollTicks = 0;
     this.collecting = null;
     this.refreshAgain = false;
     // Monotonic tokens drop stale async reads so older responses never overwrite newer state.
@@ -213,6 +215,8 @@ class GithubPanelProvider {
     this.githubApiOptions = {};
     this.lastState = null;
     this.lastStateAt = 0;
+    this.lastGoodState = null;
+    this.lastRefreshTiming = null;
   }
 
   readSavedDefaultRepo() {
@@ -331,7 +335,17 @@ class GithubPanelProvider {
     const command = message?.command;
     if (command === 'suggestCommit') return this.handleSuggestCommit(message);
     if (command === 'openDiff') return this.handleOpenDiff(message).catch(error => this.log('Diff: ' + error.message));
-    if (command === 'refresh' && message?.background && this.vscode.window?.state?.focused === false) return;
+    if (command === 'refresh' && message?.background) {
+      if (this.vscode.window?.state?.focused === false || this.view?.visible === false || this.busy) return;
+      if (this.skipPollTicks > 0) {
+        this.skipPollTicks--;
+        return;
+      }
+      this.idlePollTicks = Math.min(this.idlePollTicks * 2, 6);
+      this.skipPollTicks = this.idlePollTicks - 1;
+    } else {
+      this.resetIdlePolling();
+    }
     if (command === 'ready') {
       this.postedAuthor = null;
       return this.sendState();
@@ -358,8 +372,14 @@ class GithubPanelProvider {
   }
 
   // A hidden panel reads nothing; it refreshes when it is shown again.
+  resetIdlePolling() {
+    this.idlePollTicks = 1;
+    this.skipPollTicks = 0;
+  }
+
   refresh() {
     if (!this.view || this.view.visible === false) return;
+    this.resetIdlePolling();
     clearTimeout(this.refreshTimer);
     this.refreshTimer = setTimeout(() => {
       this.refreshTimer = null;
@@ -424,8 +444,17 @@ class GithubPanelProvider {
     const gen = ++this.stateGeneration;
     const cwd = this.workspaceRootOrNull();
     try {
-      const state = await collectState(cwd);
+      const started = performance.now();
+      let state = await collectState(cwd);
       if (gen !== this.stateGeneration || cwd !== this.workspaceRootOrNull()) return;
+      if (state.stale && this.lastGoodState?.root === state.root && this.lastGoodState?.cwd === cwd) {
+        state = { ...this.lastGoodState, error: state.error, stale: true };
+      } else if (!state.error) {
+        this.lastGoodState = state;
+        this.lastRefreshTiming = { durationMs: Math.round(performance.now() - started), measuredAt: new Date().toISOString() };
+      } else if (!state.stale) {
+        this.lastGoodState = null;
+      }
       state.busy = this.busy;
       if (!state.remote) {
         const saved = this.readSavedDefaultRepo();

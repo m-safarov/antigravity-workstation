@@ -265,7 +265,7 @@ async function backupUnmerged(cwd, item, stamp, backups) {
     await runGit(['cat-file', '-e', sha + '^{commit}'], cwd);
     const first = `refs/workstation-backup/${item.branch}-${stamp}`;
     const ref = backups.some(backup => backup.ref === first) ? first + '-github' : first;
-    await runGit(['update-ref', ref, sha], cwd);
+    await runGit(['update-ref', ref, sha, '0'.repeat(sha.length)], cwd);
     backups.push({ ref, sha });
   }
 }
@@ -284,8 +284,13 @@ async function deleteOne(cwd, item, stamp, backups) {
 
   if (item.local) {
     try {
-      await runGit(['branch', '-D', '--', item.branch], cwd, VISIBLE);
+      const checkedOutAt = (await listWorktrees(cwd)).get(item.branch);
+      if (checkedOutAt) throw new PanelError(tr(`Ветка открыта в worktree (${checkedOutAt}).`, `Branch is checked out in a worktree (${checkedOutAt}).`));
+      await runGit(['update-ref', '--no-deref', '-d', `refs/heads/${item.branch}`, item.local], cwd);
       localDeleted = true;
+      if (!await resolveSha(cwd, `refs/heads/${item.branch}`)) {
+        await runGit(['config', '--local', '--remove-section', `branch.${item.branch}`], cwd).catch(() => {});
+      }
     } catch (error) {
       problems.push('local: ' + error.message);
     }
@@ -342,6 +347,10 @@ async function deleteBranches(panel, request) {
   const online = scope === 'local' ? false : await tryFetch(cwd, state.remote, remoteName);
   const plan = await planDeletion(panel, cwd, names, state, online, scope, remoteName);
   if (!await panel.confirm(describeDeletion(plan, state, online, scope, remoteName), tr('Удалить', 'Delete'))) return;
+  if (deletingCurrentLocal && (await currentBranch(cwd) !== state.branch ||
+      await resolveSha(cwd, `refs/heads/${state.branch}`) !== plan.find(item => item.branch === state.branch).local)) {
+    throw new PanelError(tr('Текущая ветка изменилась. Обнови панель и повтори удаление.', 'The current branch changed. Refresh the panel and retry deletion.'));
+  }
   const keptBranch = deletingCurrentLocal ? await leaveBranch(cwd, state.branch, names) : '';
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*$/, '');
   const backups = [], deleted = [], failed = [];

@@ -9,7 +9,7 @@ const { VISIBLE, loadReadyState, requireOrigin, fetchOrigin } = require('./commo
 // already ran when the commits were created.
 const RESET_AUTHOR = 'git commit --amend --reset-author --no-edit --no-verify --allow-empty';
 
-function pathsToCommit(changedFiles, requested) {
+function filesToCommit(changedFiles, requested) {
   if (!Array.isArray(requested) || requested.length === 0) {
     throw new PanelError(tr('Отметь хотя бы один файл.', 'Tick at least one file.'));
   }
@@ -21,30 +21,21 @@ function pathsToCommit(changedFiles, requested) {
   if (selected.some(item => item.secret)) {
     throw new PanelError(tr('Среди отмеченных файлов есть секретный файл. Добавь его в .gitignore.', 'A ticked file looks like a secret. Add it to .gitignore.'));
   }
-  return selected.flatMap(item => item.originalFile ? [item.file, item.originalFile] : [item.file]);
+  return selected;
 }
 
-// Commits the ticked files. With every changed file ticked these are the
-// usual `git add -A` and `git commit -m`.
 async function commitFiles(panel, cwd, state, files, message) {
-  const paths = pathsToCommit(state.changedFiles, files);
+  const selected = filesToCommit(state.changedFiles, files);
+  const paths = selected.flatMap(item => item.originalFile && item.status.includes('R') ? [item.file, item.originalFile] : [item.file]);
   const root = state.root || cwd;
   await panel.requireIdentity(cwd, state);
   const beforeHead = state.hasCommits ? await runGit(['rev-parse', 'HEAD'], root).catch(() => '') : '';
   panel.progress(tr('Commit…', 'Committing…'));
-  const allTicked = state.changedFiles.every(item => files.includes(item.file));
-  if (allTicked) {
-    await runGit(['add', '-A'], root, VISIBLE);
-    await runGit(['commit', '-m', message], root, VISIBLE);
-  } else if (!state.hasCommits) {
-    // Git rejects `commit --only` on an unborn branch (initial commit); stage only ticked paths cleanly.
-    await runGit(['read-tree', '--empty'], root).catch(() => {});
-    await runGit(['add', '-A', '--', ...paths], root, VISIBLE);
-    await runGit(['commit', '-m', message], root, VISIBLE);
-  } else {
-    await runGit(['add', '-A', '--', ...paths], root, VISIBLE);
-    await runGit(['commit', '--only', '-m', message, '--', ...paths], root, VISIBLE);
-  }
+  // --only takes the selected working-tree content and preserves other index entries,
+  // including on the first commit. Git must know new paths before it can select them.
+  const newPaths = selected.filter(item => item.status === '??').map(item => item.file);
+  if (newPaths.length) await runGit(['--literal-pathspecs', 'add', '--intent-to-add', '--', ...newPaths], root, VISIBLE);
+  await runGit(['--literal-pathspecs', 'commit', '--only', '-m', message, '--', ...paths], root, VISIBLE);
   // Verify HEAD exists and advanced on real repos (catches silent hook failures when ConPTY drops exit codes).
   let afterHead = '';
   try {

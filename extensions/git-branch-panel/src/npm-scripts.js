@@ -33,14 +33,15 @@ function sortScripts(names) {
   return [...names].sort((left, right) => rank(left) - rank(right) || left.localeCompare(right));
 }
 
-// { dir, name, scripts: [{ name, command }] } or null without scripts.
-async function readPackage(dir) {
+async function readPackage(dir, includeWorkspaces = false) {
   try {
     const manifest = JSON.parse((await fs.promises.readFile(path.join(dir, 'package.json'), 'utf8')).replace(/^﻿/, ''));
     const scripts = manifest?.scripts && typeof manifest.scripts === 'object' ? manifest.scripts : {};
     const names = Object.keys(scripts).filter(name => typeof scripts[name] === 'string');
-    if (!names.length) return null;
-    return { dir, name: typeof manifest.name === 'string' ? manifest.name : '', scripts: sortScripts(names).map(name => ({ name, command: scripts[name] })) };
+    const declared = manifest?.workspaces?.packages ?? manifest?.workspaces;
+    const workspaces = includeWorkspaces && Array.isArray(declared) ? declared.filter(item => typeof item === 'string' && item.trim()) : [];
+    if (!names.length && !workspaces.length) return null;
+    return { dir, name: typeof manifest.name === 'string' ? manifest.name : '', workspaces, scripts: sortScripts(names).map(name => ({ name, command: scripts[name] })) };
   } catch {
     return null;
   }
@@ -48,16 +49,20 @@ async function readPackage(dir) {
 
 // Each workspace folder's own package.json; a folder without scripts there
 // shows its first-level subfolders that have them (frontend/, backend/).
-async function findPackages(folders) {
+async function findPackages(folders, findMembers) {
   const found = await Promise.all(folders.map(async folder => {
-    const root = await readPackage(folder.dir);
-    if (root) return [{ ...root, label: folder.name, nested: false }];
+    const root = await readPackage(folder.dir, true);
+    if (root?.scripts.length) return [{ ...root, label: folder.name, nested: false }];
     const entries = await fs.promises.readdir(folder.dir, { withFileTypes: true }).catch(() => []);
     const subfolders = entries.filter(entry => entry.isDirectory() && !entry.name.startsWith('.') && entry.name !== 'node_modules')
       .map(entry => entry.name).sort((left, right) => left.localeCompare(right));
     const packages = await Promise.all(subfolders.map(name => readPackage(path.join(folder.dir, name))
       .then(pkg => pkg && { ...pkg, label: name, nested: true })));
-    return packages.filter(Boolean);
+    const direct = packages.filter(Boolean);
+    if (!root?.workspaces.length || !findMembers) return direct;
+    const seen = new Set(direct.map(pkg => pkg.dir));
+    const members = await findMembers(root);
+    return [...direct, ...members.filter(pkg => !seen.has(pkg.dir))];
   }));
   return found.flat();
 }
@@ -153,6 +158,8 @@ class NpmScripts {
     this.changes = new vscode.EventEmitter();
     this.onDidChangeTreeData = this.changes.event;
     this.packages = null;
+    this.workspaceState = options.workspaceState;
+    this.favorites = new Set(this.workspaceState?.get('npmScriptFavorites', []) || []);
     // Script key -> { terminal, running, execution, url, stopped, reader, probeTimer, probeStopped }.
     this.runs = new Map();
     this.closedTerminals = new WeakSet();
@@ -179,6 +186,8 @@ class NpmScripts {
       command('run', node => this.run(node)),
       command('stop', node => this.stop(node)),
       command('restart', node => this.restart(node)),
+      command('pin', node => this.setFavorite(node, true)),
+      command('unpin', node => this.setFavorite(node, false)),
       command('openUrl', node => node?.key && this.openUrl(this.runs.get(node.key)?.url)),
       watcher, watcher.onDidCreate(onPackage), watcher.onDidChange(onPackage), watcher.onDidDelete(onPackage),
       workspace.onDidChangeWorkspaceFolders(() => { this.pruneWorkspaceRuns(); this.reload(); }),
@@ -194,6 +203,7 @@ class NpmScripts {
   }
 
   dispose() {
+    this.disposed = true;
     clearTimeout(this.reloadTimer);
     this.reloadTimer = null;
     for (const run of this.runs.values()) {
@@ -268,21 +278,69 @@ class NpmScripts {
 
   loadPackages() {
     const folders = (this.vscode.workspace.workspaceFolders || []).map(folder => ({ name: folder.name, dir: folder.uri.fsPath }));
-    this.packages ||= findPackages(folders);
+    this.packages ||= findPackages(folders, pkg => this.workspacePackages(pkg)).catch(error => {
+      this.packages = null;
+      throw error;
+    });
     return this.packages;
+  }
+
+  async setFavorite(node, pinned) {
+    if (node?.kind !== 'script') return;
+    if (pinned) this.favorites.add(node.key);
+    else this.favorites.delete(node.key);
+    this.changed();
+    await this.workspaceState?.update('npmScriptFavorites', [...this.favorites]);
+  }
+
+  async workspacePackages(pkg) {
+    const positive = [], excluded = [];
+    for (const entry of pkg.workspaces) {
+      const negative = entry.startsWith('!');
+      const pattern = entry.slice(negative ? 1 : 0).replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '');
+      if (!pattern || path.isAbsolute(pattern) || pattern.split('/').some(part => ['..', '.', 'node_modules', '.git'].includes(part))) continue;
+      if (negative) excluded.push(pattern + '/package.json');
+      else positive.push(pattern + '/package.json');
+    }
+    const { workspace, RelativePattern } = this.vscode;
+    if (!positive.length) return [];
+    const search = patterns => Promise.all(patterns.map(pattern =>
+      workspace.findFiles(new RelativePattern(pkg.dir, pattern), '**/{node_modules,.git}/**')));
+    const [matches, omissions] = await Promise.all([search(positive), search(excluded)]);
+    const omitted = new Set(omissions.flat().map(uri => uri.fsPath));
+    const dirs = [...new Set(matches.flat().filter(uri => !omitted.has(uri.fsPath)).map(uri => path.dirname(uri.fsPath)))].sort();
+    const packages = await Promise.all(dirs.map(async dir => {
+      const label = path.relative(pkg.dir, dir).split(path.sep).join('/');
+      if (!label || path.isAbsolute(label) || label.split('/').some(part => ['..', 'node_modules', '.git'].includes(part))) return null;
+      const item = await readPackage(dir);
+      return item && { ...item, nested: true, label };
+    }));
+    return packages.filter(Boolean);
   }
 
   // One package: its scripts at the top. Several: a node per package.
   async getChildren(node) {
     if (node?.kind === 'script') return [];
+    if (node?.kind === 'workspaces') {
+      node.pkg.members ||= this.workspacePackages(node.pkg).catch(error => { node.pkg.members = null; throw error; });
+      return (await node.pkg.members).map(pkg => ({ kind: 'package', pkg }));
+    }
     const packages = await this.loadPackages();
     const pkg = node?.pkg || (packages.length === 1 ? packages[0] : null);
     if (!pkg) return packages.map(item => ({ kind: 'package', pkg: item }));
-    return pkg.scripts.map(script => ({ kind: 'script', pkg, ...script, key: pkg.dir + '\0' + script.name }));
+    const scripts = pkg.scripts.map(script => ({ kind: 'script', pkg, ...script, key: pkg.dir + '\0' + script.name }));
+    scripts.sort((a, b) => Number(this.favorites.has(b.key)) - Number(this.favorites.has(a.key)));
+    if (pkg.workspaces?.length) scripts.push({ kind: 'workspaces', pkg });
+    return scripts;
   }
 
   getTreeItem(node) {
     const { TreeItem, TreeItemCollapsibleState, ThemeIcon } = this.vscode;
+    if (node.kind === 'workspaces') {
+      const item = new TreeItem(tr('Рабочие пакеты npm', 'npm Workspaces'), TreeItemCollapsibleState.Collapsed);
+      item.iconPath = new ThemeIcon('folder-library');
+      return item;
+    }
     if (node.kind === 'package') {
       const item = new TreeItem(node.pkg.label, TreeItemCollapsibleState.Expanded);
       item.description = node.pkg.name && node.pkg.name !== node.pkg.label ? node.pkg.name : '';
@@ -298,8 +356,10 @@ class NpmScripts {
       : run?.running
         ? `npm run ${node.name} (${tr('выполняется', 'running')})\n${node.command}`
         : `npm run ${node.name}\n${node.command}`;
-    item.iconPath = new ThemeIcon(run?.running ? 'sync~spin' : 'play');
+    const pinned = this.favorites.has(node.key);
+    item.iconPath = new ThemeIcon(run?.running ? 'sync~spin' : pinned ? 'pinned' : 'play');
     item.contextValue = run?.url ? 'serving' : run?.running ? 'running' : 'script';
+    if (pinned) item.contextValue += '.pinned';
     item.command = { command: `${VIEW_ID}.run`, title: tr('Запустить', 'Run'), arguments: [node] };
     return item;
   }
@@ -322,7 +382,7 @@ class NpmScripts {
   // A running script only shows its terminal; otherwise the command runs in
   // the script's terminal, which is created once and then reused.
   async run(node) {
-    if (!node?.key || !node?.pkg?.dir) return;
+    if (this.disposed || !node?.key || !node?.pkg?.dir) return;
     const previous = this.runs.get(node.key);
     if (previous?.running) {
       previous.terminal.show();
@@ -336,10 +396,27 @@ class NpmScripts {
     const run = { terminal, running: true, execution: null, previousExecution: null, url: null, stopped: null, reader: null, readerStopped: false, endGraceTimer: null, stopTimer: null, probeTimer: null, probeStopped: false, line: null, retriedShellGlitch: false };
     this.runs.set(node.key, run);
     this.changed();
+    try {
+      await this.startRun(node, run, !previous, !!adopted);
+    } catch (error) {
+      if (this.runs.get(node.key) === run) {
+        this.stopTracking(run);
+        run.running = false;
+        run.execution = null;
+        run.url = null;
+        run.stopped?.();
+        this.changed();
+      }
+      throw error;
+    }
+  }
+
+  async startRun(node, run, firstRun, adopted) {
+    const { terminal } = run;
     terminal.show();
     let integration = terminal.shellIntegration || null;
-    if (!integration && !previous && !this.integrationUnavailable) {
-      integration = await waitForShellIntegration(window, terminal, this.integrationWaitMs);
+    if (!integration && firstRun && !this.integrationUnavailable) {
+      integration = await waitForShellIntegration(this.vscode.window, terminal, this.integrationWaitMs);
       if (!integration && this.runs.get(node.key) === run) this.integrationUnavailable = true;
       else if (integration && !adopted && this.freshTerminalSettleMs > 0) {
         await new Promise(resolve => setTimeout(resolve, this.freshTerminalSettleMs));
@@ -483,7 +560,7 @@ class NpmScripts {
           resolve(value);
         };
         run.stopped = () => done(true);
-        timer = setTimeout(() => done(false), STOP_WAIT_MS);
+        timer = setTimeout(() => done(false), this.stopWaitMs);
       });
       run.terminal.sendText(CTRL_C, false);
       if (!ended || !await ended) {

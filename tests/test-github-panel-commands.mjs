@@ -121,9 +121,9 @@ test('Commit writes the GitHub noreply identity into the repository config and c
   const commands = gitCommands(calls);
   assert.ok(commands.includes('config --local user.name octocat'));
   assert.ok(commands.includes('config --local user.email ' + NOREPLY));
-  assert.ok(commands.includes('add -A -- app.ts'));
-  assert.ok(commands.includes('commit --only -m Add form -- app.ts'));
-  assert.ok(commands.indexOf('config --local user.email ' + NOREPLY) < commands.indexOf('commit --only -m Add form -- app.ts'), 'identity is set before the commit');
+  assert.equal(commands.some(command => command.includes(' add ')), false, 'tracked files need no staging');
+  assert.ok(commands.includes('--literal-pathspecs commit --only -m Add form -- app.ts'));
+  assert.ok(commands.indexOf('config --local user.email ' + NOREPLY) < commands.indexOf('--literal-pathspecs commit --only -m Add form -- app.ts'), 'identity is set before the commit');
   assert.equal(commands.some(command => /--global/.test(command)), false, 'the global git config is never touched');
   assert.equal(commands.some(command => command.startsWith('push')), false, 'Commit does not push');
   assert.ok(panel.messages.some(message => message.level === 'ok' && message.clear === 'commitMessage'));
@@ -134,7 +134,8 @@ test('A repository that already has the GitHub identity is not rewritten before 
   const calls = withFakeGit(t, repo), panel = openPanel(repo);
   await panel.send({ command: 'commit', message: 'Again', files: ['notes.md'] });
   assert.equal(gitCommands(calls).some(command => command.startsWith('config --local user.')), false);
-  assert.ok(gitCommands(calls).includes('commit --only -m Again -- notes.md'));
+  assert.ok(gitCommands(calls).includes('--literal-pathspecs add --intent-to-add -- notes.md'));
+  assert.ok(gitCommands(calls).includes('--literal-pathspecs commit --only -m Again -- notes.md'));
 });
 
 test('With no GitHub account and no git identity nothing is committed or pushed and one sign-in message is shown', async t => {
@@ -143,7 +144,7 @@ test('With no GitHub account and no git identity nothing is committed or pushed 
   await panel.send({ command: 'commit', message: 'Add form', files: ['app.ts'] });
   await panel.send({ command: 'push' });
   const commands = gitCommands(calls);
-  assert.equal(commands.some(command => /^(add|commit|push|config --local user\.)/.test(command)), false);
+  assert.equal(commands.some(command => /^(?:--literal-pathspecs )?(add|commit|push|config --local user\.)/.test(command)), false);
   assert.deepEqual(errors(panel.messages).map(message => [message.text, message.action]), [['Нужно войти в GitHub.', 'signIn'], ['Нужно войти в GitHub.', 'signIn']]);
 });
 
@@ -152,7 +153,7 @@ test('Without a signed-in account nobody is guessed: git keeps its own identity,
   const panel = openPanel(repo, { account: null, memory });
   await panel.send({ command: 'commit', message: 'Plain', files: ['app.ts'] });
   assert.equal(gitCommands(calls).some(command => command.startsWith('config --local user.')), false, 'the owner\'s public profile is never written as the author');
-  assert.ok(gitCommands(calls).includes('commit --only -m Plain -- app.ts'));
+  assert.ok(gitCommands(calls).includes('--literal-pathspecs commit --only -m Plain -- app.ts'));
   assert.deepEqual(panel.messages.filter(message => message.type === 'author').at(-1).author, { name: 'Mona', source: 'git' });
   const signedIn = openPanel(repo, { account: COLLABORATOR, memory });
   await signedIn.send({ command: 'commit', message: 'Signed', files: ['app.ts'] });
@@ -171,14 +172,14 @@ test('Without a signed-in account only a GitHub address in git config commits an
     const commands = gitCommands(calls);
     assert.deepEqual(errors(panel.messages), []);
     assert.equal(commands.some(command => command.startsWith('config --local user.')), false);
-    assert.ok(commands.includes('commit --only -m Plain -- app.ts'));
+    assert.ok(commands.includes('--literal-pathspecs commit --only -m Plain -- app.ts'));
     assert.ok(commands.includes('push origin feature'));
   }
   const google = fakeRepository(t, { replies: gitIdentity('Mona', GOOGLE_EMAIL) });
   const googleCalls = withFakeGit(t, google), panel = openPanel(google, { account: null });
   await panel.send({ command: 'commit', message: 'Plain', files: ['app.ts'] });
   await panel.send({ command: 'push' });
-  assert.equal(gitCommands(googleCalls).some(command => /^(add|commit|push|config --local user\.)/.test(command)), false, 'nothing is committed or pushed under a Google address');
+  assert.equal(gitCommands(googleCalls).some(command => /^(?:--literal-pathspecs )?(add|commit|push|config --local user\.)/.test(command)), false, 'nothing is committed or pushed under a Google address');
   const refused = errors(panel.messages);
   assert.deepEqual(refused.map(message => [message.text, message.action]), [['Нужно войти в GitHub.', 'signIn'], ['Нужно войти в GitHub.', 'signIn']]);
   assert.match(refused[0].details, /Mona <mona\.lisa@gmail\.com>/);
@@ -376,7 +377,7 @@ test('Branch commands run switch -c, switch and a leased delete', async t => {
   assert.ok(gitCommands(calls).includes('switch main'));
   await panel.send({ command: 'deleteBranches', branches: ['old'] });
   const commands = gitCommands(calls);
-  assert.ok(commands.includes('branch -D -- old'));
+  assert.ok(commands.includes(`update-ref --no-deref -d refs/heads/old ${'a'.repeat(40)}`));
   assert.ok(commands.includes(`push --force-with-lease=refs/heads/old:${'b'.repeat(40)} origin --delete -- old`));
 });
 
@@ -396,7 +397,7 @@ test('Opening a GitHub repository writes its identity once; another server keeps
   await other.send({ command: 'ready' });
   await other.send({ command: 'commit', message: 'Mine', files: ['app.ts'] });
   assert.equal(gitCommands(gitlabCalls).some(command => command.startsWith('config --local user.')), false);
-  assert.ok(gitCommands(gitlabCalls).includes('commit --only -m Mine -- app.ts'));
+  assert.ok(gitCommands(gitlabCalls).includes('--literal-pathspecs commit --only -m Mine -- app.ts'));
 });
 
 test('Each repository remembers its own author with the owner it belongs to, also while the editor is signed out', async () => {
@@ -425,7 +426,7 @@ test('A collaborator signed in to the editor commits as their own GitHub account
   const commands = gitCommands(calls);
   assert.ok(commands.includes('config --local user.name monalisa'));
   assert.ok(commands.includes('config --local user.email ' + COLLABORATOR_NOREPLY));
-  assert.ok(commands.indexOf('config --local user.email ' + COLLABORATOR_NOREPLY) < commands.indexOf('commit --only -m Mine -- app.ts'), 'the identity is set before the commit');
+  assert.ok(commands.indexOf('config --local user.email ' + COLLABORATOR_NOREPLY) < commands.indexOf('--literal-pathspecs commit --only -m Mine -- app.ts'), 'the identity is set before the commit');
   assert.equal(commands.some(command => /^config --local user\..*octocat/.test(command)), false, 'the owner never becomes the author of a collaborator\'s commit');
   assert.deepEqual(panel.messages.filter(message => message.type === 'author').at(-1).author, { name: 'monalisa', source: 'account' });
   const owner = fakeRepository(t), ownerCalls = withFakeGit(t, owner);
@@ -454,7 +455,7 @@ test('An owner identity that an earlier version guessed in a collaborator\'s clo
   const commands = gitCommands(calls);
   assert.ok(commands.includes('config --local --unset user.name'));
   assert.ok(commands.includes('config --local --unset user.email'));
-  assert.ok(commands.indexOf('config --local --unset user.email') < commands.indexOf('commit --only -m Collaborator -- app.ts'), 'the guess is gone before the commit');
+  assert.ok(commands.indexOf('config --local --unset user.email') < commands.indexOf('--literal-pathspecs commit --only -m Collaborator -- app.ts'), 'the guess is gone before the commit');
   assert.deepEqual(repo.localConfig, {});
   assert.deepEqual(memory.get(LEGACY_IDENTITIES, {}), {}, 'the old guess is forgotten');
   assert.deepEqual(panel.messages.filter(message => message.type === 'author').at(-1).author, { name: 'Mona', source: 'git' });
@@ -465,7 +466,7 @@ test('An owner identity that an earlier version guessed in a collaborator\'s clo
   await openPanel(own, { account: null, memory: await ownerGuessRemembered(own.root) }).send({ command: 'commit', message: 'Mine', files: ['app.ts'] });
   assert.equal(gitCommands(ownCalls).some(command => command.startsWith('config --local --unset')), false);
   assert.deepEqual(own.localConfig, { 'user.name': 'Mona', 'user.email': COLLABORATOR_NOREPLY });
-  assert.ok(gitCommands(ownCalls).includes('commit --only -m Mine -- app.ts'));
+  assert.ok(gitCommands(ownCalls).includes('--literal-pathspecs commit --only -m Mine -- app.ts'));
 
   // Signed in, the guess is simply replaced by the person.
   const signed = fakeRepository(t, { localConfig: { ...guessed } });
@@ -501,7 +502,7 @@ test('A project that is not connected to GitHub is never written to and commits 
   await panel.send({ command: 'commit', message: 'Local', files: ['app.ts'] });
   const commands = gitCommands(calls);
   assert.equal(commands.some(command => /^config --local user\./.test(command)), false, 'no identity is written without a GitHub origin');
-  assert.ok(commands.includes('commit --only -m Local -- app.ts'));
+  assert.ok(commands.includes('--literal-pathspecs commit --only -m Local -- app.ts'));
   assert.deepEqual(panel.messages.filter(message => message.type === 'author').at(-1).author, { name: 'Local Person', source: 'git' });
   await panel.send({ command: 'push' });
   assert.match(errors(panel.messages).at(-1).text, /не подключён к GitHub/);

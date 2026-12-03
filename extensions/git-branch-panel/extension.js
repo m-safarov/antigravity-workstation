@@ -63,7 +63,7 @@ function activate(context) {
   provider = new GithubPanelProvider(vscode, context, log, {
     openTerminalCommand: (line, cwd) => terminal.openAndSend(line, cwd),
   });
-  const scripts = new NpmScripts(vscode);
+  const scripts = new NpmScripts(vscode, { workspaceState: context.workspaceState });
   const refresh = () => provider?.refresh();
   let lastWorkspaceRoot = provider.workspaceRootOrNull();
   const diffRegistration = typeof vscode.workspace.registerTextDocumentContentProvider === 'function'
@@ -72,6 +72,7 @@ function activate(context) {
   const disposables = [
     vscode.window.registerWebviewViewProvider(PANEL_ID, provider, { webviewOptions: { retainContextWhenHidden: true } }),
     vscode.commands.registerCommand(PANEL_ID + '.refresh', () => provider?.syncFromGitHub()),
+    vscode.commands.registerCommand('workstationGitPanel.lastRefreshTiming', () => provider?.lastRefreshTiming || null),
     ...diffRegistration,
     ...watchRepositoryChanges(refresh),
     vscode.window.onDidChangeActiveTextEditor(() => {

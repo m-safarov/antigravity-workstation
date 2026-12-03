@@ -35,7 +35,7 @@ test('Push and fetch run the configured git executable directly, never the edito
   for (const call of calls) {
     assert.equal(call.options.windowsHide, true);
     assert.equal(call.options.env.GIT_TERMINAL_PROMPT, '0');
-    assert.equal(call.options.env.PATH, process.env.PATH, 'the user environment, including the credential helper, is kept');
+    assert.equal(Object.entries(call.options.env).find(([key]) => key.toLowerCase() === 'path')?.[1], process.env.PATH, 'the user environment, including the credential helper, is kept');
   }
 });
 
