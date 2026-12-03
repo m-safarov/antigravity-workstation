@@ -118,6 +118,7 @@ COMMANDS:
                       needs --confirm-full-reset and every IDE window closed
   extensions-restore <dir> Restore packages/index from an interrupted clean installation
   automation-restore [dir] Restore only automation preferences from a private backup
+  preview             Preview update settings, extension versions and retirements without applying changes
   doctor              Diagnose prerequisites, paths, and settings health
   status              Show whether native settings are waiting, applied or interrupted
   resume              Resume an interrupted authorized native setup request
@@ -162,6 +163,11 @@ function main() {
   }
   const args = process.argv.slice(2);
   const opts = parseArgs(args);
+  if (opts.command === 'preview') {
+    Object.assign(opts, { command: 'install', previewUpdate: true, dryRun: true, applyProfile: true, quietCompletion: true,
+      autoApprove: true, allowPortableFallback: true });
+    if (opts.cleanExtensions || opts.resetProfile) throw new Error('preview shows ordinary update changes');
+  }
   if (opts.autoApprove && (opts.skipPermissions || opts.rulesOnly)) throw new Error('--auto-approve cannot be combined with --skip-permissions or --rules-only');
   if (opts.home && !(opts.command === 'install' && opts.rulesOnly)) {
     throw new Error('--home is supported only with install --rules-only');
@@ -182,7 +188,8 @@ function main() {
     process.exit(0);
   }
 
-  const envPaths = getEnvironmentPaths();
+  // Install and Doctor resolve the paths they need, including isolated rules-only homes.
+  const envPaths = ['doctor', 'install'].includes(opts.command) ? undefined : getEnvironmentPaths();
 
   switch (opts.command) {
     case 'full-reset': {
@@ -215,7 +222,7 @@ function main() {
         const result = require('../lib/setup-status').getSetupStatus(envPaths);
         if (opts.json) console.log(JSON.stringify(result, null, 2));
         else console.log(require('../lib/setup-status').formatSetupStatus(result));
-        process.exitCode = result.state === 'failed' ? 1 : 0;
+        process.exitCode = result.state === 'invalid' || result.state === 'failed' ? 1 : 0;
       } catch (error) { console.error(error.message); process.exitCode = 1; }
       break;
     }
@@ -328,6 +335,7 @@ function main() {
       try {
         const res = runInstaller({
           displayName: opts.displayName,
+          previewUpdate: opts.previewUpdate,
           dryRun: opts.dryRun,
           skipExtensions: opts.skipExtensions,
           cleanExtensions: opts.cleanExtensions,

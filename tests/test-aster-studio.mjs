@@ -281,7 +281,7 @@ function host(values = {}, service = {}, options = {}) {
     for (const listener of configListeners) listener({ affectsConfiguration: key => keys.includes(key) });
     await new Promise(resolve => setTimeout(resolve, 200)); await settle();
   };
-  return { module, context, commands, posted, writes, values, notices, counts, settle, html, change, receive: message => receive(message) };
+  return { module, vscode, context, commands, posted, writes, values, notices, counts, settle, html, change, receive: message => receive(message) };
 }
 async function openedHost(values, service, options) {
   const ide = host(values, service, options);
@@ -290,6 +290,54 @@ async function openedHost(values, service, options) {
   ide.receive({ type: 'ready' }); await settle();
   return ide;
 }
+
+test('Explicit transfer round trips global appearance and native cursor choices, rejects unrelated keys and rolls back failed writes', async () => {
+  const personal = { 'workbench.colorTheme': 'Solarized Light', 'editor.fontSize': 19, 'editor.fontFamily': 'Example Mono',
+    'editor.cursorBlinking': 'smooth', 'editor.cursorSmoothCaretAnimation': 'on', 'editor.cursorStyle': 'line', 'editor.cursorWidth': 2,
+    'workbench.colorCustomizations': { 'editorCursor.foreground': '#abcdef' } };
+  const extensions = [{ packageJSON: { contributes: { themes: [{ id: 'Solarized Light', label: 'Solarized Light' }] } } }];
+  const ide = await openedHost({ ...personal, 'workbench.startupEditor': 'none' }, {}, { extensions });
+  let contents;
+  ide.vscode.window.showSaveDialog = async () => ({ path: 'profile.json' });
+  ide.vscode.window.showOpenDialog = async () => [{ path: 'profile.json' }];
+  ide.vscode.workspace.fs = { async writeFile(_uri, bytes) { contents = Buffer.from(bytes).toString('utf8'); },
+    async readFile() { return Buffer.from(contents); } };
+  await ide.commands.get('asterAppearance.export')();
+  const saved = JSON.parse(contents);
+  for (const [key, value] of Object.entries(personal)) assert.deepEqual(saved.settings[key], value);
+  assert.ok(!Object.hasOwn(saved.settings, 'workbench.startupEditor'));
+  assert.ok(ide.commands.get('asterAppearance.lastActivationTiming')().durationMs >= 0);
+  Object.assign(ide.values, { 'editor.cursorWidth': 6, 'editor.fontSize': 21, 'workbench.startupEditor': 'welcomePage' });
+  await ide.commands.get('asterAppearance.import')();
+  assert.equal(ide.values['editor.cursorWidth'], 2);
+  assert.equal(ide.values['editor.fontSize'], 19);
+  assert.equal(ide.values['workbench.startupEditor'], 'welcomePage');
+  const errors = [];
+  ide.vscode.window.showErrorMessage = message => errors.push(message);
+  const before = ide.writes.length;
+  for (const invalid of [{ 'workbench.startupEditor': 'none' }, { 'editor.cursorBlinking': 'bad' }]) {
+    contents = JSON.stringify({ ...saved, settings: { 'editor.fontSize': 23, ...invalid } });
+    await ide.commands.get('asterAppearance.import')();
+    assert.match(errors.at(-1), /Недопустимая настройка/);
+    assert.equal(ide.writes.length, before);
+  }
+  const failure = await openedHost({ 'editor.fontSize': 15, 'editor.cursorWidth': 4 }, {}, { hold(key) {
+    if (key === 'editor.cursorWidth') throw new Error('write failed');
+  } });
+  failure.vscode.window.showOpenDialog = ide.vscode.window.showOpenDialog;
+  failure.vscode.workspace.fs = ide.vscode.workspace.fs;
+  failure.vscode.window.showErrorMessage = ide.vscode.window.showErrorMessage;
+  contents = JSON.stringify({ ...saved, settings: { 'editor.fontSize': 18, 'editor.cursorWidth': 2 } });
+  await failure.commands.get('asterAppearance.import')();
+  assert.match(errors.at(-1), /write failed.*восстановлены/);
+  assert.equal(failure.values['editor.fontSize'], 15);
+  assert.equal(failure.values['editor.cursorWidth'], 4);
+  const panel = await opened();
+  for (const action of ['export', 'import']) {
+    panel.node(action).click();
+    assert.equal(panel.posted.at(-1).type, action);
+  }
+});
 const PALETTE = ['workbench.colorCustomizations', 'editor.tokenColorCustomizations', 'editor.semanticTokenColorCustomizations'];
 
 test('a theme switch writes only the keys that change, tuning blocks before the theme, with each key inspected once', async () => {
@@ -513,6 +561,50 @@ function fontService(home) {
   return { service: module.exports, calls, listed };
 }
 
+test('Windows bulk registration enumerates installed families once and skips enumeration on restart', async t => {
+  const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'aster-windows-fonts-'));
+  t.after(() => fs.rmSync(storage, { recursive: true, force: true }));
+  const sample = fonts.slice(0, 2).map(font => {
+    const family = 'Aster Fixture ' + path.basename(storage) + font.id;
+    return { ...font, family, files: font.files.map(file => ({ ...file, families: [family] })) };
+  });
+  let probes = 0, successfulProbes = 0;
+  const registrations = [];
+  const run = require('node:child_process').execFile;
+  const execFile = (file, args, options, callback) => {
+    if (args.includes('-Command')) {
+      probes++;
+      assert.match(args.at(-1), /InstalledFontCollection/);
+      // Inspect the real Windows catalogue on Windows, without registering a personal font.
+      if (process.platform === 'win32') return run(file, args, options, (error, stdout, stderr) => {
+        if (!error && stdout.trim()) successfulProbes++;
+        callback(error, stdout, stderr);
+      });
+      successfulProbes++;
+      return callback(null, '[]', '');
+    }
+    assert.ok(args.includes(path.join(source, 'install-font.ps1')));
+    registrations.push(fs.readdirSync(args.at(-1)));
+    return callback(null, '', '');
+  };
+  const module = { exports: {} }, nativeRequire = createRequire(path.join(source, 'font-service.cjs'));
+  const loader = name => name === 'node:child_process' ? { execFile } : nativeRequire(name);
+  vm.runInNewContext(fs.readFileSync(path.join(source, 'font-service.cjs'), 'utf8'), {
+    module, require: loader, process: { platform: 'win32', pid: process.pid, env: process.env }, Buffer,
+  });
+  const service = module.exports;
+  const result = await service.ensureBundled(source, sample, storage);
+  assert.deepEqual(Array.from(result.failed), []);
+  assert.deepEqual(Array.from(result.added), sample.map(font => font.id));
+  assert.equal(probes, 1);
+  assert.equal(successfulProbes, 1);
+  assert.equal(registrations.length, 2);
+  for (const files of registrations) assert.ok(files.every(file => file.endsWith('.ttf')));
+  await service.ensureBundled(source, sample, storage);
+  assert.equal(probes, 1);
+  assert.equal(registrations.length, 2);
+});
+
 test('bundled fonts install once per font version: no reinstall, no second notice after a restart or in another window', async t => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'aster-fonts-'));
   t.after(() => fs.rmSync(base, { recursive: true, force: true }));
@@ -521,6 +613,7 @@ test('bundled fonts install once per font version: no reinstall, no second notic
   const [one, other] = await Promise.all([first.service.ensureBundled(source, fonts, storage), first.service.ensureBundled(source, fonts, storage)]);
   assert.deepEqual([one.added.length, other.added.length].sort(), [0, fonts.length], 'two windows starting together install once');
   assert.equal(first.calls.filter(file => file === 'fc-cache').length, fonts.length);
+  assert.equal(first.calls.filter(file => file === 'fc-list').length, 1, 'one system font enumeration covers all ten registrations');
   // A restart: a new extension host, the same storage. Even if font detection
   // no longer lists the fonts, the record stops a second install.
   const restart = fontService(home);

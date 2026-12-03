@@ -12,11 +12,13 @@ const repoRoot = path.resolve(__dirname, '..');
 const bootstrapPath = path.join(repoRoot, 'scripts', 'bootstrap.ps1');
 const cliPath = path.join(repoRoot, 'bin', 'workstation-setup.js');
 
-function createZipArchive(sourceDir, zipFile) {
+function createZipArchive(sourceDir, zipFile, longMember) {
   if (process.platform !== 'win32') return false;
   const ps = [
     'Add-Type -AssemblyName System.IO.Compression.FileSystem',
     `[IO.Compression.ZipFile]::CreateFromDirectory('${sourceDir.replaceAll("'", "''")}', '${zipFile.replaceAll("'", "''")}', [IO.Compression.CompressionLevel]::Fastest, $true)`,
+    `$zip = [IO.Compression.ZipFile]::Open('${zipFile.replaceAll("'", "''")}', 'Update')`,
+    `try { $entry = $zip.CreateEntry('${path.basename(sourceDir)}/${longMember}'); $stream = $entry.Open(); try { $stream.WriteByte(42) } finally { $stream.Dispose() } } finally { $zip.Dispose() }`,
   ].join('; ');
   execFileSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', ps], { stdio: 'pipe' });
   return true;
@@ -104,7 +106,8 @@ test('bootstrap.ps1 streams known/unknown Content-Length archives, retries trans
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
   const pkgDir = makeFakeFixtureDir(tmp, '3.15.0', 'good-release');
   const zipFile = path.join(tmp, 'good.zip');
-  createZipArchive(pkgDir, zipFile);
+  const longMember = 'nested-workspace-dependencies/'.repeat(9) + 'marker.txt';
+  createZipArchive(pkgDir, zipFile, longMember);
   const zipBytes = fs.readFileSync(zipFile);
   const { ideDir, appData } = makeFakeIde(tmp);
   const downloadRoot = path.join(tmp, 'Загрузки setup with spaces');
@@ -198,6 +201,9 @@ test('bootstrap.ps1 streams known/unknown Content-Length archives, retries trans
   assert.match(out2, /Downloading .*elapsed/);
   assert.doesNotMatch(out2, /Download complete \(100%\)/, 'Unknown Content-Length must not invent 100%');
   assert.match(out2, /Download complete: /);
+  const longPath = path.join(baseDir, 'source', longMember);
+  assert.ok(longPath.length > 260);
+  assert.deepEqual(fs.readFileSync(longPath), Buffer.from([42]), 'Windows PowerShell 5.1 extracts long archive entries intact');
 
   // 3. Transient 503 retries cleanly and succeeds
   const r3 = await runArchiveScenario('/flaky.zip', 'c'.repeat(40));

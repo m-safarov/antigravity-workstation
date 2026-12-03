@@ -38,12 +38,12 @@ function New-Ide([string]$Version) {
     [IO.File]::WriteAllText((Join-Path $root 'resources\app\product.json'), ('{"ideVersion":"' + $Version + '","nameShort":"Antigravity IDE"}'), $utf8)
     $root
 }
-function Invoke-Scenario([string]$Name, [string]$Mode = '', [string]$Fail = '', [string]$Launcher = $bootstrap, [switch]$IdeOpen, [switch]$IdeCloses, [switch]$OtherSession, [switch]$StandaloneOpen, [string]$Ide = $ide290, [string]$AppData = $appData, [string]$Terminal = 'none') {
+function Invoke-Scenario([string]$Name, [string]$Mode = '', [string]$Fail = '', [string]$Launcher = $bootstrap, [switch]$IdeOpen, [switch]$IdeCloses, [switch]$OtherSession, [switch]$StandaloneOpen, [string]$Ide = $ide290, [string]$AppData = $appData, [string]$Terminal = 'none', [string]$ExtensionProfile = 'full') {
     $log = Join-Path $testRoot ($Name + '.calls')
     $result = Join-Path $testRoot ($Name + '.result.json')
     $wrapper = Join-Path $testRoot 'wrapper.ps1'
     [IO.File]::WriteAllText($wrapper, @'
-param([string]$Launcher, [string]$Remote, [string]$Download, [string]$Log, [string]$Fail, [string]$Mode, [string]$Result, [string]$IdeOpen, [string]$Ide, [string]$AppData, [string]$Terminal)
+param([string]$Launcher, [string]$Remote, [string]$Download, [string]$Log, [string]$Fail, [string]$Mode, [string]$Result, [string]$IdeOpen, [string]$Ide, [string]$AppData, [string]$Terminal, [string]$ExtensionProfile)
 if ($Fail -eq 'none') { $Fail = '' }
 if ($Mode -eq 'none') { $Mode = '' }
 Remove-Item Env:TERM_PROGRAM, Env:VSCODE_PID, Env:VSCODE_INJECTION -ErrorAction SilentlyContinue
@@ -85,11 +85,11 @@ function Set-Clipboard { param([string]$Value) throw 'fixture clipboard unavaila
 function Get-FileHash { throw 'fixture optional hash cmdlet unavailable' }
 $switches = @{}
 if ($Mode) { $switches[$Mode] = $true }
-& $Launcher -Name 'povilitel' -DownloadRoot $Download -SourceUrl $Remote -ResultFile $Result @switches
+& $Launcher -Name 'povilitel' -DownloadRoot $Download -SourceUrl $Remote -ResultFile $Result -ExtensionProfile $ExtensionProfile @switches
 exit $LASTEXITCODE
 '@, $utf8)
     $saved = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    $output = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $wrapper -Launcher $Launcher -Remote $remote -Download $download -Log $log -Fail $(if ($Fail) { $Fail } else { 'none' }) -Mode $(if ($Mode) { $Mode } else { 'none' }) -Result $result -IdeOpen $(if ($IdeOpen) { 'yes' } elseif ($IdeCloses) { 'closes' } elseif ($OtherSession) { 'other' } elseif ($StandaloneOpen) { 'standalone' } else { 'no' }) -Ide $Ide -AppData $AppData -Terminal $Terminal 2>&1 | ForEach-Object { "$_" }
+    $output = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $wrapper -Launcher $Launcher -Remote $remote -Download $download -Log $log -Fail $(if ($Fail) { $Fail } else { 'none' }) -Mode $(if ($Mode) { $Mode } else { 'none' }) -Result $result -IdeOpen $(if ($IdeOpen) { 'yes' } elseif ($IdeCloses) { 'closes' } elseif ($OtherSession) { 'other' } elseif ($StandaloneOpen) { 'standalone' } else { 'no' }) -Ide $Ide -AppData $AppData -Terminal $Terminal -ExtensionProfile $ExtensionProfile 2>&1 | ForEach-Object { "$_" }
     $exit = $LASTEXITCODE
     $ErrorActionPreference = $saved
     $calls = @(if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Encoding UTF8 | ForEach-Object { $_ | ConvertFrom-Json } })
@@ -240,6 +240,9 @@ console.log(JSON.stringify({ queued: true, requestFile, prompt: 'Fixture repair 
     $source = Join-Path $downloadBase 'source'
     Assert-True (-not (Test-Path -LiteralPath $downloadBase) -and (Test-Path -LiteralPath $download) -and $run.Output -match 'Downloaded setup files removed') 'A successful command must delete its downloaded setup files and keep the chosen download root' $run
     Assert-True ($run.Output -match 'MANCHO SETTING ANTIGRAVITY') 'Installer output must show the MANCHO SETTING ANTIGRAVITY title' $run
+    Assert-True (([regex]::Matches($run.Output, 'Previous step: \d').Count -eq 5) -and ([regex]::Matches($run.Output, 'Final step: \d').Count -eq 1)) 'Each of the six completed steps must print exactly one duration' $run
+    $run = Invoke-Scenario 'install-lite' -ExtensionProfile lite
+    Assert-True ($run.Exit -eq 0 -and $run.Calls.Count -eq 2 -and ($run.Calls[0].args -join ' ') -match '--extension-profile lite' -and ($run.Calls[1].args -join ' ') -match '--extension-profile lite') 'Lite update must select the same profile for installation and Doctor' $run
 
     $run = Invoke-Scenario 'clean' 'CleanExtensions'
     Assert-True ($run.Exit -eq 0 -and ((@($run.Calls | ForEach-Object { $_.command })) -join ',') -eq 'full-reset,start-ide,install,doctor') 'Command 1 must reset, start the IDE once, install and run Doctor' $run
@@ -307,6 +310,22 @@ console.log(JSON.stringify({ queued: true, requestFile, prompt: 'Fixture repair 
 
     $run = Invoke-Scenario 'keep-download' 'KeepDownload'
     Assert-True ($run.Exit -eq 0 -and (Test-Path -LiteralPath (Join-Path $source 'bin\workstation-setup.js')) -and $run.Output -match 'Downloaded setup kept for the checks' -and $run.Result.diagnosticsDirectory -eq (Join-Path $downloadBase 'logs')) 'An AI agent that passes -KeepDownload keeps the downloaded copy and its logs for its checks' $run
+    $priorMarker = Join-Path $source 'prior-download.txt'
+    [IO.File]::WriteAllText($priorMarker, 'keep prior download')
+    $priorStamp = [IO.File]::GetLastWriteTimeUtc((Join-Path $downloadBase 'source-commit.json'))
+    $run = Invoke-Scenario 'preview-lite' 'PreviewChanges' -ExtensionProfile lite -IdeOpen -Terminal 'vscode'
+    Assert-True ($run.Exit -eq 0 -and $run.Result.state -eq 'dry-run' -and $run.Calls.Count -eq 1 -and $run.Calls[0].command -eq 'preview' -and ($run.Calls[0].args -join ' ') -eq '--extension-profile lite --name povilitel') 'Preview from an open IDE terminal must run only the lite preview and forward the profile name' $run
+    Assert-True ([IO.File]::ReadAllText($priorMarker) -eq 'keep prior download' -and [IO.File]::GetLastWriteTimeUtc((Join-Path $downloadBase 'source-commit.json')) -eq $priorStamp -and @(Get-ChildItem -LiteralPath $download -Filter 'staging-*').Count -eq 0) 'Preview must clean its private download and preserve all previous setup sources and stamps' $run
+    $fallback = Join-Path $testRoot 'WorkstationSetup\last-repair.txt'
+    [IO.Directory]::CreateDirectory((Split-Path $fallback -Parent)) | Out-Null
+    [IO.File]::WriteAllText($fallback, 'existing repair request')
+    $run = Invoke-Scenario 'preview-cli-fails' 'PreviewChanges' 'preview' -ExtensionProfile lite -IdeOpen
+    Assert-True ($run.Exit -eq 7 -and $run.Calls.Count -eq 1 -and $run.Result.state -eq 'failed' -and $run.Result.reason -match 'preview failed' -and [string]::IsNullOrEmpty($run.Result.repairTextFile) -and [IO.File]::ReadAllText($fallback) -eq 'existing repair request') 'A preview CLI failure must propagate its exit code without creating a chat repair task' $run
+    $saved = $remote
+    $remote = Join-Path $testRoot 'missing-preview-remote.git'
+    try { $run = Invoke-Scenario 'preview-offline' 'PreviewChanges' -ExtensionProfile lite -IdeOpen } finally { $remote = $saved }
+    Assert-True ($run.Exit -eq 1 -and $run.Result.state -eq 'failed' -and $run.Calls.Count -eq 0 -and [string]::IsNullOrEmpty($run.Result.repairTextFile) -and [IO.File]::ReadAllText($fallback) -eq 'existing repair request') 'Failed preview must report the download error and leave the existing repair task untouched' $run
+    Assert-True ([IO.File]::ReadAllText($priorMarker) -eq 'keep prior download' -and @(Get-ChildItem -LiteralPath $download -Filter 'staging-*').Count -eq 0) 'Failed preview must leave its parent clean and prior download intact' $run
     $run = Invoke-Scenario 'after-keep' ''
     Assert-True ($run.Exit -eq 0 -and -not (Test-Path -LiteralPath $downloadBase) -and [string]::IsNullOrEmpty($run.Result.diagnosticsDirectory)) 'The next ordinary command deletes the kept copy and reports no deleted log folder' $run
 

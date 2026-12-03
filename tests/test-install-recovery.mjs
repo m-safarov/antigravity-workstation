@@ -105,6 +105,16 @@ function fixture(t) {
   return { base, envPaths, env: {}, platform: 'win32', log() {} };
 }
 function put(file, bytes = '') { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, bytes); }
+
+test('Chrome cache selects the highest numeric version with an executable', t => {
+  const options = fixture(t);
+  const cache = path.join(options.envPaths.userProfile, '.agent-browser/browsers');
+  const newer = path.join(cache, 'chrome-145.0.10', 'chrome-win64/chrome.exe');
+  put(newer);
+  put(path.join(cache, 'chrome-145.0.9', 'chrome.exe'));
+  fs.mkdirSync(path.join(cache, 'chrome-146.0.1'));
+  assert.equal(findBrowserRuntime(options).executable, newer);
+});
 function browserStub(calls, onCommand = () => {}) {
   return (command, options) => {
     calls.push(command);

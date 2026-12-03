@@ -7,6 +7,9 @@ resources/mcp-runtime/** -text -whitespace
 # The setup archive (codeload ZIP of one commit) carries only what an install needs.
 # Fonts ship inside the Aster VSIX; setup registers them from the installed extension.
 /tests export-ignore
+/extensions/aster-appearance/aster-appearance-2.0.1.vsix export-ignore
+/extensions/git-branch-panel/git-branch-panel-1.15.0.vsix export-ignore
+/extensions/workstation-stability/workstation-stability-1.5.0.vsix export-ignore
 /docs export-ignore
 /services export-ignore
 /.github export-ignore

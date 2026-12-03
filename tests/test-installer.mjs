@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
@@ -51,6 +52,57 @@ function fixture(t) {
 
 function readJson(file) { return JSON.parse(fs.readFileSync(file, 'utf8')); }
 function put(file, content) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, content); }
+
+test('Update preview matches the applied settings and preserves the personal theme and caret', t => {
+  const { customRoots, env } = fixture(t);
+  const before = { 'workbench.colorTheme': 'Aster Tokyo Night Light', 'editor.cursorBlinking': 'phase',
+    'editor.cursorSmoothCaretAnimation': 'on', 'editor.cursorStyle': 'line', 'editor.cursorWidth': 4,
+    'terminal.integrated.cursorStyle': 'underline', 'files.autoSave': 'off', 'personal.note': 'fixture-private-value' };
+  const bytes = JSON.stringify(before, null, 2) + '\n';
+  put(env.settingsJson, bytes);
+  const options = { customRoots, repoRoot, applyProfile: true, quietCompletion: true,
+    skipExtensions: true, skipAgentBrowser: true, skipFont: true, skipPermissions: true, log() {} };
+  const preview = runInstaller({ ...options, dryRun: true });
+  assert.equal(preview.success, true, preview.failures.join(', '));
+  assert.equal(fs.readFileSync(env.settingsJson, 'utf8'), bytes);
+  assert.deepEqual(fs.readdirSync(env.userSettingsDir), [path.basename(env.settingsJson)]);
+  assert.equal(fs.existsSync(env.backupsDir), false);
+  assert.ok(!JSON.stringify(preview.preview).includes(before['personal.note']));
+  const applied = runInstaller(options);
+  assert.equal(applied.success, true, applied.failures.join(', '));
+  const after = readJson(env.settingsJson);
+  const changed = Object.keys({ ...before, ...after }).filter(key => !isDeepStrictEqual(before[key], after[key])).sort();
+  assert.deepEqual(preview.preview.settings, changed);
+  assert.ok(changed.includes('files.autoSave'));
+  for (const key of Object.keys(before).filter(key => key !== 'files.autoSave')) assert.deepEqual(after[key], before[key], key);
+  put(env.settingsJson, JSON.stringify({ ...after, 'editor.cursorBlinking': 'blink', 'editor.cursorWidth': 3 }));
+  const check = runDoctor({ customRoots, log() {} }).checks.find(item => item.name === 'Managed editor settings');
+  assert.equal(check.status, 'pass', check.detail);
+});
+
+test('Lite preview reads registered versions, lists retirements and preserves the extension index', t => {
+  const { customRoots, env } = fixture(t);
+  const panel = require('../extensions/git-branch-panel/package.json');
+  const index = path.join(env.extensionsDir, 'extensions.json');
+  const registrations = [
+    { identifier: { id: 'Workstation.Git-Branch-Panel' }, version: '1.14.0' },
+    { identifier: { id: 'esbenp.prettier-vscode' }, version: '12.0.0' },
+    { identifier: { id: 'wix.vscode-import-cost' }, version: '3.0.0' },
+  ];
+  const bytes = JSON.stringify(registrations);
+  put(index, bytes);
+  const result = runInstaller({ customRoots, repoRoot, extensionProfile: 'lite', dryRun: true,
+    skipAgentBrowser: true, skipFont: true, skipPermissions: true, log() {} });
+  assert.equal(result.success, true, result.failures.join(', '));
+  const packages = result.preview.extensions;
+  assert.deepEqual(packages.map(item => item.id).sort(), [...require('../config/extension-profiles.json').lite.include].sort());
+  assert.deepEqual(packages.find(item => item.id === 'workstation.git-branch-panel'),
+    { id: 'workstation.git-branch-panel', action: 'change version', from: '1.14.0', to: panel.version });
+  assert.equal(packages.find(item => item.id === 'esbenp.prettier-vscode').action, 'check Marketplace');
+  assert.deepEqual(result.preview.retire, ['wix.vscode-import-cost']);
+  assert.equal(fs.readFileSync(index, 'utf8'), bytes);
+  assert.deepEqual(fs.readdirSync(env.extensionsDir), ['extensions.json']);
+});
 
 test('Doctor requires a real registration for each latest extension', t => {
   const { base, customRoots } = fixture(t);

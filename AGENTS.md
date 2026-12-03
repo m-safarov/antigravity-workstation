@@ -2,7 +2,11 @@
 
 ## Session Context
 
-Read `docs/PROJECT-CONTEXT.md` first: it summarises the project, the recent change log, what the managed settings do, known weak spots and how to support a new Antigravity IDE version.
+At the start of a session and after compaction, read `.agent/plan.md` and `.agent/progress.md` first. Then read `docs/PROJECT-CONTEXT.md` for product context. Verify the branch and working tree before resuming.
+
+Keep one numbered task plan in `.agent/plan.md`. For each item define its result and how to check it. In `.agent/progress.md`, record an item as done only after doing the work and observing that check pass. Include the item number, changed paths, and command, result or CI link. Record partial work, failures, remaining checks and the exact next action separately. A passing baseline or a green run on an older commit is not evidence for a new change.
+
+Preserve existing features, user data and personal appearance during improvements. Do not delete, disable, weaken or newly skip tests, jobs or assertions just to make CI green. Fix the cause and exercise the affected behavior. When the user requests GitHub Actions monitoring, follow the workflows for the published commit through completion. Record the exact commit SHA, run URLs, conclusions and any skipped or unavailable checks in the progress journal. Report 100% passed only if every applicable check actually passed.
 
 ## Project Structure
 

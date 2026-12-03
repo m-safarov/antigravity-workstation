@@ -7,7 +7,7 @@
 
 Готовый профессиональный профиль **Antigravity IDE** для разработки на **Next.js, Node.js, React, TypeScript и Tailwind CSS** на Windows одной командой: чистые и быстрые настройки редактора, пакетная и параллельная установка расширений, темы и шрифты **Aster Atelier**, командная и одиночная панель **GitHub** (Commit, Push, Pull, смена аккаунта GitHub в 1 клик, PR, ветки, Diff View, защита `main` в команде, AI Tab-подсказка commit с учётом стиля репозитория), панель **npm-скриптов**, правила агента без лишних вопросов и встроенный `Doctor`. Затрагивается **только Antigravity IDE** (ни VS Code, ни Cursor, ни системный `npm -g`; глобальный `~/.gitconfig` меняется только при входе в GitHub). AI-подсказки в коде выключены, обычный IntelliSense и автоимпорт из установленных библиотек работают на максимальной скорости. Перед любыми изменениями создаётся резервная копия.
 
-Версия **3.20.0**. Репозиторий: https://github.com/m-safarov/antigravity-workstation · [Скачать ZIP](https://github.com/m-safarov/antigravity-workstation/archive/refs/heads/main.zip)
+Версия **3.21.0**. Репозиторий: https://github.com/m-safarov/antigravity-workstation · [Скачать ZIP](https://github.com/m-safarov/antigravity-workstation/archive/refs/heads/main.zip)
 
 ### Совместимость версий Antigravity IDE (любая версия)
 
@@ -152,6 +152,15 @@ git config --global user.email "12345+login@users.noreply.github.com"
 | --- | --- |
 | [Windows](docs/prompts/WINDOWS-AI-SETUP.md) ([скачать](https://raw.githubusercontent.com/m-safarov/antigravity-workstation/main/docs/prompts/WINDOWS-AI-SETUP.md)) | Любой ИИ-агент с терминалом ставит профиль теми же командами КОД 1 и КОД 2 |
 | [macOS](docs/prompts/MAC-AI-SETUP.md) ([скачать](https://raw.githubusercontent.com/m-safarov/antigravity-workstation/main/docs/prompts/MAC-AI-SETUP.md)) | Mac: агент переносит тот же профиль скриптом проекта |
+
+## Что нового в 3.21.0
+
+- **Автоимпорт в JS, JSX, TS и TSX.** Напишите имя, нажмите `Ctrl+Space`, выберите предложение с нужным источником и нажмите `Enter`. Редактор добавит строку импорта. Это работает для экспортов пакетов проекта (например, `useState` из React) и ваших файлов с `export`. Глобальным именам вроде `console` импорт не требуется. При закрытом списке `Enter` переносит строку.
+- **Перед обновлением** можно увидеть, какие ключи настроек изменятся, какие версии расширений предложены и какие старые пакеты попадут в резервную копию. Из папки репозитория выполните `node bin/workstation-setup.js preview`. Для PowerShell доступна команда `.\scripts\bootstrap.ps1 -PreviewChanges -ExtensionProfile lite`. Профиль `full` устанавливается по умолчанию. Если Marketplace недоступен, предпросмотр помечает версии, которые нужно проверить при установке.
+- **Git-панель** коммитит выбранные файлы, сохраняет отдельно подготовленные изменения и сообщает о сбое чтения Git. Если локальная ветка изменилась после подтверждения удаления, панель просит проверить её снова.
+- **npm Scripts** показывает скрипты корня и объявленных рабочих пакетов. Любимый скрипт можно закрепить в этом проекте. После ошибки запуска кнопка снова доступна.
+- **Aster Atelier** позволяет сохранить оформление в JSON и перенести его в другой профиль через команды экспорта и импорта. Обычное обновление учитывает личные шрифты, тему и настройки каретки.
+- **Workstation Stability** показывает, для каких языков проверены настройки. Из диагностики можно перейти к настройке, которая переопределяет профиль.
 
 ## Что нового в 3.20.0
 

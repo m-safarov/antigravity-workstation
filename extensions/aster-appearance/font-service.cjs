@@ -62,7 +62,7 @@ async function copyForUser(staged) {
 }
 // Registers one family for the current OS user. The registration script's exit
 // code is the proof; `visible` says whether font detection already lists it.
-async function install(root,font,storage) {
+async function register(root,font,storage) {
   await fs.promises.mkdir(storage,{recursive:true});
   const stage = await fs.promises.mkdtemp(path.join(storage,'aster-font-'));
   try {
@@ -71,9 +71,12 @@ async function install(root,font,storage) {
     else if (process.platform==='linux' || process.platform==='darwin') await copyForUser(staged);
     else throw new Error('Установка шрифтов недоступна в этой операционной системе.');
     await record(storage,[font]);
-    const visible = await installed([font]).then(result=>result[font.id],()=>false);
-    return {installed:true,visible};
   } finally { await fs.promises.rm(stage,{recursive:true,force:true}); }
+}
+async function install(root,font,storage) {
+  await register(root,font,storage);
+  const visible = await installed([font]).then(result=>result[font.id],()=>false);
+  return {installed:true,visible};
 }
 
 // What was installed is remembered per font version (the hashes of its files),
@@ -119,7 +122,7 @@ async function ensureBundled(root,fonts,storage) {
     await record(storage,pending.filter(font=>present[font.id]));
     const added=[], failed=[];
     for (const font of pending.filter(font=>!present[font.id])) {
-      try { await install(root,font,storage); added.push(font.id); }
+      try { await register(root,font,storage); added.push(font.id); }
       catch (error) { failed.push(font.id+': '+error.message); }
     }
     return {added,failed};

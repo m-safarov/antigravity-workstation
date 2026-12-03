@@ -156,6 +156,7 @@ function createStudio(host) {
       return;
     }
     if (message?.type === 'ready') enqueue(init).catch(warn);
+    else if (message?.type === 'export' || message?.type === 'import') void host.transfer(message.type);
     else if (message?.type === 'apply-theme') applyTheme(message.value);
     else if (message?.type === 'apply-tune') void run('apply-tune', async () => {
       await host.applyTune({ brightness: message.brightness, contrast: message.contrast });
@@ -196,6 +197,7 @@ function page(vscode, webview, root) {
 <pre id="preview" class="code" tabindex="0">${PREVIEW}</pre>
 <label class="check"><input id="uiFont" type="checkbox"> Этот шрифт — для всего интерфейса Antigravity (меню, панели, вкладки)</label>
 <div class="actions"><button id="applyFont" type="button" disabled>Применить шрифт</button><button id="cancelFont" class="secondary" type="button" disabled>Отмена</button></div></section>
+<section><h2>Перенос оформления</h2><div class="actions"><button id="export" class="secondary" type="button">Экспорт в файл</button><button id="import" class="secondary" type="button">Импорт из файла</button></div></section>
 <p id="message" role="status" aria-live="polite"></p></main><script nonce="${nonce}" src="${uri('color.cjs')}"></script><script nonce="${nonce}" src="${uri('panel.js')}"></script></body></html>`;
 }
 

@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
@@ -32,7 +32,7 @@ function fixture(t, { scope = 'completion', status, fresh = false } = {}) {
   db.prepare('INSERT INTO ItemTable VALUES(?,?)').run(TOPIC_KEY, '');
   db.close();
   const writeStatus = value => fs.writeFileSync(statusFile, JSON.stringify({ protocolVersion: 2, requestId, scope, updatedAt: new Date().toISOString(), ...value }));
-  return { env, directory, request, requestId, statusFile, job, dbFile, writeStatus };
+  return { root, env, directory, request, requestId, statusFile, job, dbFile, writeStatus };
 }
 function spawnRecorder() {
   const calls = [];
@@ -43,6 +43,17 @@ function spawnRecorder() {
   return { spawn, calls };
 }
 const dead = () => false;
+
+test('Status CLI reports an invalid request with a nonzero exit code', { skip: process.platform !== 'win32' }, t => {
+  const f = fixture(t);
+  fs.writeFileSync(f.request, '{');
+  const result = spawnSync(process.execPath, [path.resolve(import.meta.dirname, '../bin/workstation-setup.js'), 'status', '--json'], {
+    env: { ...process.env, USERPROFILE: f.root, APPDATA: path.join(f.root, 'Roaming'), LOCALAPPDATA: path.join(f.root, 'Local') },
+    encoding: 'utf8', windowsHide: true,
+  });
+  assert.equal(result.status, 1, result.stderr);
+  assert.equal(JSON.parse(result.stdout).state, 'invalid');
+});
 
 test('Read-only status reports interruption and never calls it applied merely because a request exists', t => {
   const f = fixture(t, { status: { state: 'waiting', pid: 999999 } });

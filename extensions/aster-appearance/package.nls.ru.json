@@ -1,4 +1,6 @@
 {
+  "command.export": "Aster Atelier: Экспортировать оформление",
+  "command.import": "Aster Atelier: Импортировать оформление",
   "description": "22 спокойные темы (12 тёмных, 10 светлых) и 10 шрифтов с лигатурами в одной студии.",
   "command.open": "Aster Atelier: Темы и шрифты",
   "command.selectTheme": "Aster Atelier: Выбрать тему",

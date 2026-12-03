@@ -15,6 +15,8 @@ param(
     [string]$Name = '',
     [switch]$CleanExtensions,
     [switch]$DryRun,
+    [switch]$PreviewChanges,
+    [ValidateSet('full','lite')][string]$ExtensionProfile = 'full',
     [string]$DownloadRoot = '',
     [ValidatePattern('^\d+\.\d+\.\d+$')][string]$MinimumVersion = '0.0.0',
     [ValidatePattern('^(?!.*(?:\.\.|//))[A-Za-z0-9][A-Za-z0-9._/-]{0,149}[A-Za-z0-9_-]$')][string]$SourceBranch = 'main',
@@ -41,12 +43,14 @@ $IdeDownload = 'https://dl.google.com/edgedl/release2/j0qc3/antigravity/stable/2
 $IdeNames = @('Antigravity IDE', 'antigravity-ide')
 $BrandTitle = 'MANCHO SETTING ANTIGRAVITY'
 $StagingOwner = 'antigravity-workstation-bootstrap'
-$Steps = if ($CleanExtensions) { 7 } else { 6 }
+$Steps = if ($PreviewChanges) { 4 } elseif ($CleanExtensions) { 7 } else { 6 }
 $launchParameters = @{}
 foreach ($key in $PSBoundParameters.Keys) { $launchParameters[$key] = $PSBoundParameters[$key] }
 $code = 1; $stage = 'Start'; $reason = ''; $failCode = 0; $delegated = $false
 $lock = $null; $logs = ''; $source = ''; $commit = ''; $version = ''; $repairFile = ''; $node = ''; $git = ''; $arch = ''; $ide = $null; $resetBackup = ''
 $script:cacheBase = ''
+$script:previewRoot = ''
+$script:previewBase = ''
 $script:totalWatch = [Diagnostics.Stopwatch]::StartNew()
 $script:stagingDirs = New-Object Collections.Generic.List[string]
 $script:stepWatch = $null
@@ -140,7 +144,7 @@ function Format-Duration([double]$Seconds) {
 
 function Write-Step([int]$Number, [string]$Text) {
     # A coloured step line plus the native progress bar, so the running setup is easy to follow.
-    if ($script:stepWatch) { Write-Line ('        ' + (Format-Duration $script:stepWatch.Elapsed.TotalSeconds)) 'DarkGray' }
+    if ($script:stepWatch) { Write-Line ('  Previous step: ' + (Format-Duration $script:stepWatch.Elapsed.TotalSeconds)) 'DarkGray' }
     $script:stepWatch = [Diagnostics.Stopwatch]::StartNew()
     $script:stage = $Text
     $percent = [int](($Number - 1) * 100 / $Steps)
@@ -798,10 +802,16 @@ function Expand-VerifiedArchive([string]$ZipPath, [string]$ExtractDir) {
             if (-not $dest.StartsWith($fullExtract, [StringComparison]::OrdinalIgnoreCase)) {
                 throw "Archive entry escapes staging directory: $($entry.FullName)"
             }
+            # Windows PowerShell 5.1 can resolve this path but ordinary .NET file IO
+            # rejects it past MAX_PATH. Prefix only after canonical containment validation.
+            if ($dest.Length -ge 240) {
+                if ($dest.StartsWith('\\')) { $dest = '\\?\UNC\' + $dest.Substring(2) }
+                else { $dest = '\\?\' + $dest }
+            }
             if ($entry.FullName.EndsWith('/')) {
                 [IO.Directory]::CreateDirectory($dest) | Out-Null
             } else {
-                [IO.Directory]::CreateDirectory((Split-Path $dest -Parent)) | Out-Null
+                [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dest)) | Out-Null
                 [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $dest, $true)
             }
         }
@@ -1210,8 +1220,11 @@ function Initialize-Ide {
 }
 
 function Invoke-Bootstrap {
+    if ($CleanExtensions -and ($ExtensionProfile -ne 'full' -or $PreviewChanges)) { throw 'Clean install requires full; PreviewChanges is for updates.' }
     $os = [Environment]::OSVersion.Version
     $cpu = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
+    if (-not $cpu) { $cpu = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString() }
+    if ($cpu -eq 'X64') { $cpu = 'AMD64' }
     $mode = if ($CleanExtensions) { '1 - Clean install (cache cleared)' } else { '2 - Update' }
     Show-Banner $mode "Windows build $($os.Build), $cpu"
 
@@ -1219,19 +1232,21 @@ function Invoke-Bootstrap {
     $script:arch = switch ($cpu) { 'AMD64' { 'x64' } 'ARM64' { 'arm64' } default { throw "Unsupported Windows architecture '$cpu'; Antigravity needs 64-bit Windows (x64 or ARM64)." } }
     if ($os.Major -lt 10 -or $os.Build -lt 19041) { throw 'Windows 10 version 2004 (build 19041) or newer, or Windows 11, is required.' }
     if ($script:arch -eq 'arm64' -and $os.Build -lt 22000) { throw 'ARM64 needs Windows 11 (build 22000+); the browser runtime uses x64 emulation.' }
-    if (-not $DryRun -and -not (Test-ReadyToRun)) { return 3 }
+    if (-not $DryRun -and -not $PreviewChanges -and -not (Test-ReadyToRun)) { return 3 }
     if (-not (Test-Ide)) { return 4 }
 
     Write-Step 2 'Check Node.js and Git'
     Update-SessionPath
     $script:node = Get-NodeTool
     if (-not $script:node) {
+        if ($PreviewChanges) { throw 'Preview needs an existing Node.js 24+ installation.' }
         Install-Prerequisite 'OpenJS.NodeJS.LTS'
         if (-not $DryRun) { $script:node = Get-NodeTool; if (-not $script:node) { throw "Node.js >=24 ($($script:arch)) with npm >=10 is still unavailable. Restart the terminal and run the same command again." } }
     }
     $gitBash = Get-GitBash
     $script:git = Get-GitExecutable $gitBash
     if (-not $script:git -or -not $gitBash) {
+        if ($PreviewChanges) { throw 'Preview needs an existing Git for Windows installation.' }
         Install-Prerequisite 'Git.Git'
         if (-not $DryRun) {
             $gitBash = Get-GitBash
@@ -1249,14 +1264,21 @@ function Invoke-Bootstrap {
     Write-Ok "Node.js 24+ and Git are ready (Git Bash: $gitBash)"
 
     Write-Step 3 'Download the newest setup'
-    $base = Get-CacheBase
+    if ($PreviewChanges) {
+        # Keep cached sources and repair diagnostics intact, including on preview failure.
+        $script:previewRoot = if ($DownloadRoot) { [IO.Path]::GetFullPath($DownloadRoot) } else { [IO.Path]::GetTempPath() }
+        $script:previewBase = New-StagingDirectory $script:previewRoot
+        $base = $script:previewBase
+    } else {
+        $base = Get-CacheBase
+    }
     $script:cacheBase = $base
     $script:lock = Lock-Cache $base
     Clear-LeftoverStaging $base
     Write-Line "  $SourceBranch -> $base"
     $script:source = Sync-Source $base
     $fresh = Join-Path $script:source 'scripts\bootstrap.ps1'
-    if (-not $Reentry -and $PSCommandPath -and (Test-Path -LiteralPath $fresh) -and (Get-SourceHash $PSCommandPath) -ne (Get-SourceHash $fresh)) {
+    if (-not $PreviewChanges -and -not $Reentry -and $PSCommandPath -and (Test-Path -LiteralPath $fresh) -and (Get-SourceHash $PSCommandPath) -ne (Get-SourceHash $fresh)) {
         # The web copy can lag behind GitHub for a few minutes; the downloaded snapshot is authoritative.
         Write-Line '  Running the newest bootstrap from the downloaded source...'
         $script:lock.Dispose(); $script:lock = $null; $script:delegated = $true
@@ -1269,6 +1291,17 @@ function Invoke-Bootstrap {
     $package = Test-StagedPayload $script:source
     $script:version = $package.version
     Write-Ok "Setup $($package.version), commit $($script:commit)"
+    if ($PreviewChanges) {
+        Write-Step 4 'Preview profile changes'
+        $previewArgs = @((Join-Path $script:source 'bin\workstation-setup.js'), 'preview', '--extension-profile', $ExtensionProfile)
+        if ($Name) { $previewArgs += @('--name', $Name) }
+        & $script:node @previewArgs | Out-Host
+        if ($LASTEXITCODE -ne 0) {
+            $script:failCode = $LASTEXITCODE
+            throw "Profile preview failed (exit $LASTEXITCODE)."
+        }
+        return 0
+    }
     $script:logs = Join-Path $base 'logs'
     if (Test-Path -LiteralPath $script:logs) { Remove-Item -LiteralPath $script:logs -Recurse -Force }
     [IO.Directory]::CreateDirectory($script:logs) | Out-Null
@@ -1305,6 +1338,7 @@ function Invoke-Bootstrap {
     # --allow-portable-fallback lets newer/other IDE releases install the full portable profile safely if their native schema changed.
     # Command 2 (--apply-profile) sets every profile value again; the user's theme, fonts and settings outside the profile stay.
     $arguments = @($entry, 'install', '--quiet-completion', '--auto-approve', '--allow-portable-fallback') + @(if ($CleanExtensions) { '--clean-extensions', '--reset-profile' } else { '--apply-profile' }) + @(if ($Name) { '--name', $Name })
+    if ($ExtensionProfile -ne 'full') { $arguments += @('--extension-profile', $ExtensionProfile) }
     $install = Invoke-Logged 'install' $arguments
     if ($install.Code -ne 0) {
         $repair = $install.Failure -match '(?m)^Setup incomplete:' -and $install.Failure -notmatch '(?im)^\s*Installation failed:'
@@ -1312,7 +1346,9 @@ function Invoke-Bootstrap {
     }
 
     Write-Step ($next + 1) 'Doctor'
-    $doctor = Invoke-Logged 'doctor' @($entry, 'doctor')
+    $doctorArgs = @($entry, 'doctor')
+    if ($ExtensionProfile -ne 'full') { $doctorArgs += @('--extension-profile', $ExtensionProfile) }
+    $doctor = Invoke-Logged 'doctor' $doctorArgs
     if ($doctor.Code -ne 0) { return (Complete-Failure 'doctor' $doctor $true) }
     $retired = Invoke-Native $script:node @((Join-Path $script:source 'scripts\queue-repair-chat.cjs'), '--doctor-passed')
     if ($retired.Code -ne 0) { Write-Line "  An older repair task could not be retired: $($retired.Text)" }
@@ -1357,24 +1393,27 @@ try {
     Write-Line "[SETUP FAILED] Stage: $stage" 'Red'
     Write-Line "  Reason: $reason" 'Red'
     if ($logs) { Write-Line "  Diagnostics: $logs" }
-    if (-not $DryRun) {
+    if (-not $DryRun -and -not $PreviewChanges) {
         $fallback = if ($logs) { Join-Path $logs 'repair-task.txt' } else { Join-Path $env:LOCALAPPDATA 'WorkstationSetup\last-repair.txt' }
         Publish-RepairText (New-RepairText) $fallback
     }
 } finally {
+    if ($script:stepWatch -and -not $delegated) { Write-Line ('  Final step: ' + (Format-Duration $script:stepWatch.Elapsed.TotalSeconds)) 'DarkGray' }
     if ($script:cacheBase) {
         foreach ($dir in $script:stagingDirs) {
             try { Remove-OwnedStaging $dir $script:cacheBase } catch { }
         }
     }
     if ($lock) { $lock.Dispose() }
+    if ($script:previewBase) { Remove-OwnedStaging $script:previewBase $script:previewRoot }
     if (Test-ColorAllowed) {
         $ProgressPreference = 'Continue'
         Write-Progress -Activity $BrandTitle -Completed
     }
 }
 if ($ResultFile -and -not $delegated) {
-    $state = switch ($code) { 0 { if ($DryRun) { 'dry-run' } else { 'stages-complete' } } 2 { 'repair-pending' } 3 { 'paused' } 4 { 'ide-not-ready' } default { 'failed' } }
+    $state = switch ($code) { 0 { if ($DryRun -or $PreviewChanges) { 'dry-run' } else { 'stages-complete' } } 2 { 'repair-pending' } 3 { 'paused' } 4 { 'ide-not-ready' } default { 'failed' } }
+    if ($PreviewChanges -and $failCode) { $state = 'failed' }
     $summary = [ordered]@{ schema = 1; exitCode = $code; state = $state; stage = $stage; reason = ([string]$reason).Substring(0, [Math]::Min(8000, ([string]$reason).Length))
         diagnosticsDirectory = $(if ($logs -and (Test-Path -LiteralPath $logs)) { [string]$logs } else { '' }); repairTextFile = [string]$repairFile; resetBackup = [string]$resetBackup }
     try { [IO.File]::WriteAllText($ResultFile, ($summary | ConvertTo-Json -Compress), $utf8) } catch { Write-Line "  Could not save the launcher result: $($_.Exception.Message)" }

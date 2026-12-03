@@ -53,12 +53,21 @@ test('Preflight source integrity catches missing or corrupted bundled VSIX and f
   const secondaryAsterFont = asterFonts.find(family => family.id !== 'jetbrainsmono')?.files?.[0]?.file;
   assert.ok(secondaryAsterFont, 'Expected a bundled non-JetBrains Aster font entry');
 
+  const realRead = fs.readFileSync;
+  const reads = new Map();
+  const fontRead = t.mock.method(fs, 'readFileSync', function (file, ...args) {
+    if (typeof file === 'string' && file.toLowerCase().endsWith('.ttf')) reads.set(file, 1 + (reads.get(file) || 0));
+    return realRead.call(this, file, ...args);
+  });
   assert.doesNotThrow(
     () => verifySourceIntegrity(repoRoot, env, require('../config/extensions.json'), {
       skipExtensions: false, skipFont: false, isolated: true, verifyFonts: true,
     }),
     'Clean repository must pass full preflight integrity including bundled VSIX and Aster font checks',
   );
+  fontRead.mock.restore();
+  assert.ok(reads.size > 1);
+  for (const [file, count] of reads) assert.equal(count, 1, 'One source read per font per preflight: ' + file);
 
   const cases = [
     ['corrupted calm-typescript VSIX', src => fs.appendFileSync(path.join(src, `extensions/calm-typescript/calm-typescript-${calmVersion}.vsix`), 'corrupt'), /Calm TypeScript VSIX hash mismatch/],

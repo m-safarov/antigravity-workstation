@@ -222,6 +222,7 @@ window.addEventListener('message',async({data})=>{
   else if(data.type==='result')say(data.error||data.message,Boolean(data.error));
 });
 let scrollTimer;
+for(const action of ['export','import'])$(action).addEventListener('click',()=>api.postMessage({type:action}));
 window.addEventListener('scroll',()=>{clearTimeout(scrollTimer);scrollTimer=setTimeout(()=>remember({scrollY:window.scrollY}),100);});
 for(const key of ['brightness','contrast'])$(key).addEventListener('input',renderTune);
 $('applyTune').addEventListener('click',()=>{if(tuneBusy||!tunePending())return;tuneBusy=true;renderTune();say('Применяю яркость и контраст…');api.postMessage({type:'apply-tune',...tuneValues()});});

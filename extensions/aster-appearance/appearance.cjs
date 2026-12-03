@@ -132,4 +132,36 @@ function validate(change, fonts) {
   if (change.key==='uiFont' && typeof change.value==='boolean') return {'asterAppearance.uiFont':change.value};
   throw new Error('Недопустимое значение настройки'+(typeof change.key==='string'?' «'+change.key+'»':'')+'.');
 }
-module.exports = {STYLE_RULE,STYLE_SCOPES,NAME_SEMANTIC,FONT_STYLES,LEGACY_STYLES,SHARED,FONT_FAMILY_KEYS,ANY_WEIGHTS,styleSettings,snapshot,updateGlobal,fontWeights,validate};
+// Only explicitly saved global values travel. An absent key keeps the destination's choice.
+const text = value => typeof value === 'string';
+const number = value => typeof value === 'number' && Number.isFinite(value);
+const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const bool = value => typeof value === 'boolean';
+const oneOf = (...values) => value => values.includes(value);
+const portable = new Map([
+  ...FONT_FAMILY_KEYS.map(key => [key, text]), ['workbench.colorTheme', text], ['asterAppearance.theme', text],
+  ['asterAppearance.fontStyle', oneOf(...FONT_STYLES.map(style => style.value), ...Object.keys(LEGACY_STYLES))],
+  ['asterAppearance.brightness', value => Number.isInteger(value) && value >= -30 && value <= 30],
+  ['asterAppearance.contrast', value => Number.isInteger(value) && value >= -20 && value <= 30],
+  ['asterAppearance.uiFont', bool], ['editor.fontSize', number], ['editor.fontWeight', text],
+  ['editor.fontLigatures', value => bool(value) || text(value)], ['terminal.integrated.fontWeight', value => text(value) || number(value)],
+  ['workbench.colorCustomizations', object], ['editor.tokenColorCustomizations', object], ['editor.semanticTokenColorCustomizations', object],
+  ['editor.cursorBlinking', oneOf('blink','smooth','phase','expand','solid')], ['editor.cursorSmoothCaretAnimation', oneOf('on','off','explicit')],
+  ['editor.cursorStyle', oneOf('line','block','underline','line-thin','block-outline','underline-thin')], ['editor.cursorWidth', number],
+  ['terminal.integrated.cursorBlinking', bool], ['terminal.integrated.cursorStyle', oneOf('block','line','underline')],
+  ['terminal.integrated.cursorWidth', number],
+]);
+function exportAppearance(settings) {
+  const entries = [...portable.keys()].map(key => [key, settings.global(key)]).filter(([,value]) => value !== undefined);
+  return { format: 'aster-appearance', version: 1, settings: Object.fromEntries(entries) };
+}
+function importAppearance(vscode, document) {
+  if (document?.format !== 'aster-appearance' || document.version !== 1 || !object(document.settings)) {
+    throw new Error('Неверный формат файла оформления Aster.');
+  }
+  for (const [key, value] of Object.entries(document.settings)) {
+    if (!portable.get(key)?.(value)) throw new Error('Недопустимая настройка оформления: ' + key);
+  }
+  return updateGlobal(vscode, document.settings);
+}
+module.exports = {STYLE_RULE,STYLE_SCOPES,NAME_SEMANTIC,FONT_STYLES,LEGACY_STYLES,SHARED,FONT_FAMILY_KEYS,ANY_WEIGHTS,styleSettings,snapshot,updateGlobal,fontWeights,validate,exportAppearance,importAppearance};

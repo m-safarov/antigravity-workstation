@@ -1,5 +1,8 @@
 'use strict';
 const vscode = require('vscode');
+const { performance } = require('node:perf_hooks');
+const { Buffer } = require('node:buffer');
+const { exportAppearance, importAppearance } = require('./appearance.cjs');
 const fonts = require('./fonts.json');
 const service = require('./font-service.cjs');
 const themes = require('./themes.cjs');
@@ -201,7 +204,7 @@ const WATCHED = {
   uiStyle: ['asterAppearance.uiFont', 'editor.fontFamily'],
   studio: SHARED,
 };
-function watchSettings(studio) {
+function watchSettings(studio, importing) {
   const due = new Set();
   let timer;
   async function handle(jobs) {
@@ -212,7 +215,9 @@ function watchSettings(studio) {
     if (jobs.includes('studio')) await studio.update();
   }
   const listener = vscode.workspace.onDidChangeConfiguration(event => {
-    for (const [job, keys] of Object.entries(WATCHED)) if (keys.some(key => event.affectsConfiguration(key))) due.add(job);
+    for (const [job, keys] of Object.entries(WATCHED)) {
+      if (keys.some(key => event.affectsConfiguration(key) && !importing.has(key))) due.add(job);
+    }
     if (!due.size) return;
     clearTimeout(timer);
     timer = setTimeout(() => {
@@ -235,12 +240,44 @@ async function installBundledFonts(context) {
   if (result.added.length) void vscode.window.showInformationMessage(`Aster Atelier установил шрифты (${result.added.length}). Они появятся в редакторе после полного перезапуска IDE.`);
 }
 
+const appearanceFilters = { 'Aster Atelier (JSON)': ['json'] };
+async function transferAppearance(action, importing, studio) {
+  if (action === 'export') {
+    const file = await vscode.window.showSaveDialog({ filters: appearanceFilters, saveLabel: 'Экспортировать оформление' });
+    if (!file) return;
+    const document = exportAppearance(snapshot(vscode));
+    await vscode.workspace.fs.writeFile(file, Buffer.from(JSON.stringify(document, null, 2) + '\n', 'utf8'));
+    return 'Оформление экспортировано.';
+  }
+  const files = await vscode.window.showOpenDialog({ filters: appearanceFilters, canSelectMany: false, openLabel: 'Импортировать оформление' });
+  if (!files?.length) return;
+  const bytes = await vscode.workspace.fs.readFile(files[0]);
+  const document = JSON.parse(Buffer.from(bytes).toString('utf8').replace(/^\uFEFF/, ''));
+  let count;
+  try {
+    for (const key of Object.keys(document?.settings || {})) importing.add(key);
+    count = await importAppearance(vscode, document);
+  } finally { importing.clear(); }
+  if ('asterAppearance.uiFont' in document.settings || 'editor.fontFamily' in document.settings) writeUiStyle();
+  await studio.update();
+  return 'Оформление импортировано. Изменено настроек: ' + count + '.';
+}
+
 function activate(context) {
+  const started = performance.now();
+  let activationTiming = null;
+  const importing = new Set();
+  const transfer = action => enqueue(() => transferAppearance(action, importing, studio)).then(message => {
+    if (message) void vscode.window.showInformationMessage(message);
+  }).catch(error => vscode.window.showErrorMessage('Aster Atelier: ' + error.message));
   const studio = createStudio({ vscode, context, enqueue, read, fonts, service, themes, gallery: themeGallery, outsideCard,
-    currentTheme, applyTheme, applyTune, fontChanges, styleChanges, writeUiStyle });
-  context.subscriptions.push(studio, watchSettings(studio),
+    currentTheme, applyTheme, applyTune, fontChanges, styleChanges, writeUiStyle, transfer });
+  context.subscriptions.push(studio, watchSettings(studio, importing),
     vscode.commands.registerCommand('asterAppearance.open', () => studio.open()),
-    vscode.commands.registerCommand('asterAppearance.selectTheme', () => pickTheme()));
+    vscode.commands.registerCommand('asterAppearance.selectTheme', () => pickTheme()),
+    vscode.commands.registerCommand('asterAppearance.export', () => transfer('export')),
+    vscode.commands.registerCommand('asterAppearance.import', () => transfer('import')),
+    vscode.commands.registerCommand('asterAppearance.lastActivationTiming', () => activationTiming));
   return enqueue(async () => {
     const scope = await require('./profiles.cjs').ensureAllProfiles(vscode, context);
     await context.globalState.update('applicationScopeVerification', scope);
@@ -249,6 +286,7 @@ function activate(context) {
     await syncLook();
     writeUiStyle();
   }).then(() => installBundledFonts(context).catch(error => console.warn('Aster Atelier fonts: ' + error.message)))
+    .then(() => { activationTiming = { durationMs: Math.round(performance.now() - started), measuredAt: new Date().toISOString() }; })
     .catch(error => vscode.window.showErrorMessage('Aster Atelier: ' + error.message));
 }
 module.exports={activate,nativeThemeOptions,vscodeThemeOptions,themeOptions,themeGallery,FONT_FAMILY_KEYS};
