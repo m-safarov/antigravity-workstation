@@ -161,6 +161,23 @@ try {
             Assert-True ($text -match 'PID 4242  C:\\Fixture IDE\\Antigravity IDE\.exe') "Test-ReadyToRun ($($case.Name)) must name the process, PID and path it could not close; $text"
         }
     }
+    $nativeSmokePath = Join-Path $PSScriptRoot 'test-windows-native-smoke.ps1'
+    $nativeSmoke = [Management.Automation.Language.Parser]::ParseFile($nativeSmokePath, [ref]$null, [ref]$null)
+    $waitForIde = $nativeSmoke.EndBlock.Statements | Where-Object {
+        $_ -is [Management.Automation.Language.FunctionDefinitionAst] -and $_.Name -eq 'Wait-ForNativeIdeExit'
+    }
+    Assert-True ($null -ne $waitForIde) 'Native smoke must wait for asynchronous IDE shutdown before running README commands'
+    $probe = @{ Exiting = $true; Sleeps = 0 }
+    $failure = & {
+        . ([scriptblock]::Create($waitForIde.Extent.Text))
+        function Get-Process { param($Name, $ErrorAction) if ($probe.Exiting) { [pscustomobject]@{ Id = 4242 } } }
+        function Start-Sleep { param($Milliseconds) $probe.Sleeps++; $probe.Exiting = $false }
+        Wait-ForNativeIdeExit 'IDE still running'
+        $probe.Exiting = $true
+        try { Wait-ForNativeIdeExit 'IDE still running' -TimeoutSeconds 0 } catch { $_.Exception.Message }
+    }
+    Assert-True ($probe.Sleeps -eq 1 -and $failure -eq 'IDE still running') 'Native smoke must wait for shutdown and report a process that stays open'
+
     # Get-GitBash and Get-GitExecutable: respect GIT_BASH_PATH and resolve git.exe beside bash.exe when not on PATH.
     $gitFunctions = @($ast.EndBlock.Statements | Where-Object { $_ -is [Management.Automation.Language.FunctionDefinitionAst] -and
         @('Get-GitBash', 'Get-GitExecutable') -contains $_.Name })

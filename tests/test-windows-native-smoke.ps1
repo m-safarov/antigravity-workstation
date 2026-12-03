@@ -5,6 +5,15 @@ $ErrorActionPreference = 'Stop'
 if (-not $IsWindows -or $env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted') {
     throw 'Run this actual IDE test only on an isolated GitHub-hosted Windows runner. It must not launch windows on your laptop.'
 }
+
+function Wait-ForNativeIdeExit([string]$Failure, [int]$TimeoutSeconds = 60) {
+    $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
+    while (Get-Process -Name 'Antigravity IDE', 'antigravity-ide' -ErrorAction SilentlyContinue) {
+        if ([DateTime]::UtcNow -ge $deadline) { throw $Failure }
+        Start-Sleep -Milliseconds 500
+    }
+}
+
 if (-not $ArtifactDirectory) { $ArtifactDirectory = Join-Path $env:RUNNER_TEMP 'workstation-native-smoke-artifacts' }
 $directory = Join-Path $env:RUNNER_TEMP ('workstation-native-smoke-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $directory, $ArtifactDirectory -Force | Out-Null
@@ -122,9 +131,7 @@ if ($env:GITHUB_EVENT_NAME -cne 'pull_request') {
     $stage = 'literal README commands on the disposable Windows profile'
     $onMain = $env:GITHUB_REF -ceq 'refs/heads/main'
     $env:ANTIGRAVITY_INSTALL_DIR = $ideRoot
-    if (Get-Process -Name 'Antigravity IDE', 'antigravity-ide' -ErrorAction SilentlyContinue) {
-        throw 'README verification requires every IDE process to have closed normally'
-    }
+    Wait-ForNativeIdeExit 'README verification requires every IDE process to have closed normally'
     $repoRoot = Split-Path $PSScriptRoot -Parent
     $readmeSignals = Join-Path $directory 'readme-signals'
     [IO.Directory]::CreateDirectory($readmeSignals) | Out-Null
@@ -147,11 +154,7 @@ if ($env:GITHUB_EVENT_NAME -cne 'pull_request') {
         [IO.File]::WriteAllText((Join-Path $readmeSignals 'readme-initialize-quit'), 'quit normally')
         Remove-Item Env:WORKSTATION_NATIVE_SMOKE_PHASE, Env:WORKSTATION_NATIVE_SMOKE_SIGNALS, Env:WORKSTATION_NATIVE_SMOKE_REPO
     }
-    $deadline = [DateTime]::UtcNow.AddSeconds(60)
-    while (Get-Process -Name 'Antigravity IDE', 'antigravity-ide' -ErrorAction SilentlyContinue) {
-        if ([DateTime]::UtcNow -ge $deadline) { throw 'README profile did not close normally' }
-        Start-Sleep -Milliseconds 500
-    }
+    Wait-ForNativeIdeExit 'README profile did not close normally'
     $repoRoot = Split-Path $PSScriptRoot -Parent
     $paths = (& node -e "console.log(JSON.stringify(require('./lib/paths').getEnvironmentPaths()))" | ConvertFrom-Json)
     if ($LASTEXITCODE -ne 0) { throw 'README profile paths unavailable' }
@@ -292,11 +295,7 @@ if ($env:GITHUB_EVENT_NAME -cne 'pull_request') {
         [IO.File]::WriteAllText((Join-Path $readmeSignals 'readme-audit-quit'), 'quit normally')
         Remove-Item Env:WORKSTATION_NATIVE_SMOKE_PHASE, Env:WORKSTATION_NATIVE_SMOKE_SIGNALS, Env:WORKSTATION_NATIVE_SMOKE_REPO
     }
-    $deadline = [DateTime]::UtcNow.AddSeconds(60)
-    while (Get-Process -Name 'Antigravity IDE', 'antigravity-ide' -ErrorAction SilentlyContinue) {
-        if ([DateTime]::UtcNow -ge $deadline) { throw 'The settings audit IDE did not close normally' }
-        Start-Sleep -Milliseconds 500
-    }
+    Wait-ForNativeIdeExit 'The settings audit IDE did not close normally'
     Copy-Item -LiteralPath $auditFile -Destination (Join-Path $ArtifactDirectory 'settings-audit.json') -Force
     $auditText = Get-Content -LiteralPath $auditFile -Raw
     Write-Host '----- settings audit (real IDE after README command 1) -----'

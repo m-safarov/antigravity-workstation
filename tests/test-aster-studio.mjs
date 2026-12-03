@@ -569,15 +569,17 @@ test('Windows bulk registration enumerates installed families once and skips enu
     return { ...font, family, files: font.files.map(file => ({ ...file, families: [family] })) };
   });
   let probes = 0, successfulProbes = 0;
+  let probeError;
   const registrations = [];
   const run = require('node:child_process').execFile;
   const execFile = (file, args, options, callback) => {
     if (args.includes('-Command')) {
       probes++;
       assert.match(args.at(-1), /InstalledFontCollection/);
-      // Inspect the real Windows catalogue on Windows, without registering a personal font.
-      if (process.platform === 'win32') return run(file, args, options, (error, stdout, stderr) => {
+      // The concurrent test suite can delay PowerShell startup on hosted Windows.
+      if (process.platform === 'win32') return run(file, args, { ...options, timeout: 120_000 }, (error, stdout, stderr) => {
         if (!error && stdout.trim()) successfulProbes++;
+        if (error) probeError = stderr || error.message;
         callback(error, stdout, stderr);
       });
       successfulProbes++;
@@ -597,7 +599,7 @@ test('Windows bulk registration enumerates installed families once and skips enu
   assert.deepEqual(Array.from(result.failed), []);
   assert.deepEqual(Array.from(result.added), sample.map(font => font.id));
   assert.equal(probes, 1);
-  assert.equal(successfulProbes, 1);
+  assert.equal(successfulProbes, 1, probeError || 'Windows must return its actual font catalogue');
   assert.equal(registrations.length, 2);
   for (const files of registrations) assert.ok(files.every(file => file.endsWith('.ttf')));
   await service.ensureBundled(source, sample, storage);
