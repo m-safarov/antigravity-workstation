@@ -54,6 +54,12 @@ test('Pinned setup reuses a complete compatible registered gallery without downl
   assert.ok(fs.existsSync(path.join(f.packageDir, 'out/extension.js')));
 });
 
+test('A zero-byte removal list does not prevent reusing a verified installed package', t => {
+  const f = reusableFixture(t);
+  fs.writeFileSync(path.join(f.extensionsDir, '.obsolete'), '');
+  assert.ok(f.inspect());
+});
+
 test('Latest policy refreshes a reusable gallery without requiring an explicit refresh flag', t => {
   const f = reusableFixture(t); let installs = 0;
   const result = installGalleryExtensions('fixture-cli', [{ id: f.id, source: 'gallery', trackLatest: true }], {
@@ -80,6 +86,7 @@ test('Unknown, incompatible, obsolete and damaged installed packages are repaire
     ['unsafe registration', f => { f.index[0].relativeLocation = '../outside'; }],
     ['missing registration', f => { f.index.splice(0); }],
     ['obsolete package', f => { fs.writeFileSync(path.join(f.extensionsDir, '.obsolete'), JSON.stringify({ [f.location]: true })); }],
+    ['broken removal list', f => { fs.writeFileSync(path.join(f.extensionsDir, '.obsolete'), '{'); }],
     ['missing dependency', f => { f.manifest.extensionDependencies = ['other.dependency']; }],
   ]) {
     const f = reusableFixture(t); change(f); f.save(); let repairs = 0;

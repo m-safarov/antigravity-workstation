@@ -7,7 +7,7 @@
 
 Готовый профессиональный профиль **Antigravity IDE** для разработки на **Next.js, Node.js, React, TypeScript и Tailwind CSS** на Windows одной командой: чистые и быстрые настройки редактора, пакетная и параллельная установка расширений, темы и шрифты **Aster Atelier**, командная и одиночная панель **GitHub** (Commit, Push, Pull, смена аккаунта GitHub в 1 клик, PR, ветки, Diff View, защита `main` в команде, AI Tab-подсказка commit с учётом стиля репозитория), панель **npm-скриптов**, правила агента без лишних вопросов и встроенный `Doctor`. Затрагивается **только Antigravity IDE** (ни VS Code, ни Cursor, ни системный `npm -g`; глобальный `~/.gitconfig` меняется только при входе в GitHub). AI-подсказки в коде выключены, обычный IntelliSense и автоимпорт из установленных библиотек работают на максимальной скорости. Перед любыми изменениями создаётся резервная копия.
 
-Версия **3.21.0**. Репозиторий: https://github.com/m-safarov/antigravity-workstation · [Скачать ZIP](https://github.com/m-safarov/antigravity-workstation/archive/refs/heads/main.zip)
+Версия **3.21.1**. Репозиторий: https://github.com/m-safarov/antigravity-workstation · [Скачать ZIP](https://github.com/m-safarov/antigravity-workstation/archive/refs/heads/main.zip)
 
 ### Совместимость версий Antigravity IDE (любая версия)
 
@@ -152,6 +152,10 @@ git config --global user.email "12345+login@users.noreply.github.com"
 | --- | --- |
 | [Windows](docs/prompts/WINDOWS-AI-SETUP.md) ([скачать](https://raw.githubusercontent.com/m-safarov/antigravity-workstation/main/docs/prompts/WINDOWS-AI-SETUP.md)) | Любой ИИ-агент с терминалом ставит профиль теми же командами КОД 1 и КОД 2 |
 | [macOS](docs/prompts/MAC-AI-SETUP.md) ([скачать](https://raw.githubusercontent.com/m-safarov/antigravity-workstation/main/docs/prompts/MAC-AI-SETUP.md)) | Mac: агент переносит тот же профиль скриптом проекта |
+
+## Что нового в 3.21.1
+
+- Doctor принимает пустой список удалённых расширений и проверяет дубли. Установщик может повторно использовать проверенные пакеты при пустом списке.
 
 ## Что нового в 3.21.0
 

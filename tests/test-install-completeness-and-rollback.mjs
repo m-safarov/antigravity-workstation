@@ -167,7 +167,7 @@ test('verifyInstalledCompleteness reports missing mandatory file, unapplied sett
   assert.ok(issues.some(item => item.includes('Duplicate active extension registrations for esbenp.prettier-vscode')));
 });
 
-test('Doctor fails when a managed extension has duplicate active registrations or duplicate active folders', t => {
+test('Doctor accepts an empty removal list and still detects duplicate active extensions', t => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'workstation-doctor-dups-'));
   t.after(() => fs.rmSync(base, { recursive: true, force: true }));
   const customRoots = { userProfile: path.join(base, 'User'), gitBashPath: process.execPath };
@@ -181,16 +181,40 @@ test('Doctor fails when a managed extension has duplicate active registrations o
   const fakeCli = path.join(base, process.platform === 'win32' ? 'fake-cli.cmd' : 'fake-cli');
   if (process.platform === 'win32') fs.writeFileSync(fakeCli, '@echo off\r\n' + inventory.map(line => 'echo ' + line).join('\r\n') + '\r\n');
   else fs.writeFileSync(fakeCli, '#!/bin/sh\n' + inventory.map(line => "echo '" + line + "'").join('\n') + '\n', { mode: 0o755 });
-  fs.mkdirSync(path.join(env.extensionsDir, 'esbenp.prettier-vscode-11.0.0'), { recursive: true });
-  fs.mkdirSync(path.join(env.extensionsDir, 'esbenp.prettier-vscode-12.0.0'), { recursive: true });
-  fs.writeFileSync(path.join(env.extensionsDir, 'extensions.json'), JSON.stringify([
-    { identifier: { id: 'esbenp.prettier-vscode' }, version: '11.0.0', relativeLocation: 'esbenp.prettier-vscode-11.0.0' },
-    { identifier: { id: 'esbenp.prettier-vscode' }, version: '12.0.0', relativeLocation: 'esbenp.prettier-vscode-12.0.0' },
-  ]));
+  const id = 'esbenp.prettier-vscode';
+  const register = version => {
+    const relativeLocation = id + '-' + version;
+    fs.mkdirSync(path.join(env.extensionsDir, relativeLocation), { recursive: true });
+    return { identifier: { id }, version, relativeLocation };
+  };
+  const indexFile = path.join(env.extensionsDir, 'extensions.json');
+  const obsoleteFile = path.join(env.extensionsDir, '.obsolete');
+  const active = register('12.0.0');
+  fs.writeFileSync(indexFile, JSON.stringify([active]));
+  fs.writeFileSync(obsoleteFile, '');
+  const checkActiveVersions = () => {
+    const report = runDoctor({ customRoots: { ...customRoots, cliPath: fakeCli }, log() {} });
+    const check = report.checks.find(item => item.name === 'Single active version per managed extension');
+    assert.ok(check, 'Doctor must emit single active version check');
+    return check;
+  };
 
-  const report = runDoctor({ customRoots: { ...customRoots, cliPath: fakeCli }, log() {} });
-  const check = report.checks.find(item => item.name === 'Single active version per managed extension');
-  assert.ok(check, 'Doctor must emit single active version check');
-  assert.equal(check.status, 'fail');
-  assert.match(check.detail, /esbenp\.prettier-vscode/);
+  assert.equal(checkActiveVersions().status, 'pass');
+  assert.equal(fs.readFileSync(obsoleteFile, 'utf8'), '');
+
+  const stale = register('11.0.0');
+  fs.writeFileSync(indexFile, JSON.stringify([active, stale]));
+  const duplicate = checkActiveVersions();
+  assert.equal(duplicate.status, 'fail');
+  assert.match(duplicate.detail, /esbenp\.prettier-vscode \(2 registrations\)/);
+  assert.match(duplicate.detail, /2 active folders/);
+
+  fs.writeFileSync(indexFile, JSON.stringify([active]));
+  fs.writeFileSync(obsoleteFile, JSON.stringify({ [stale.relativeLocation]: true }));
+  assert.equal(checkActiveVersions().status, 'pass');
+
+  fs.writeFileSync(obsoleteFile, '{"unfinished":');
+  const malformed = checkActiveVersions();
+  assert.equal(malformed.status, 'fail');
+  assert.match(malformed.detail, /\.obsolete/);
 });
