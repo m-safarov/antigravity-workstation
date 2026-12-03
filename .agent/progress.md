@@ -45,11 +45,26 @@
 - Исправлены чтение списка в `lib/doctor.js`, повторное использование проверенных пакетов в `lib/extensions.js` и чтение платформенного инвентаря в `lib/profile-inventory.js`. Тесты сохраняют проверки настоящих дублей, отметок об удалении и повреждённого JSON. Все 23 целевых теста и lint прошли. Doctor версии 3.21.1 на том же пользовательском профиле завершён с кодом 0, 75 успешными проверками и 0 предупреждений. Контрольные суммы двух файлов расширений совпали до и после.
 - В [первом прогоне 3.21.1](https://github.com/m-safarov/antigravity-workstation/actions/runs/47175478834) Windows 2025 / IDE 2.8.0 прошёл семь сценариев автоимпорта. Следующий шаг проверки запускался до завершения фонового процесса редактора. В smoke-сценарии для всех трёх переходов используется существующее ожидание штатного выхода до 60 секунд. Сохранены требование закрытия каждого процесса и ошибка при превышении срока.
 - В [проверке сборки Aster](https://github.com/m-safarov/antigravity-workstation/actions/runs/47175528491) параллельный тест каталога шрифтов не получил ответ за 60 секунд. В тесте оставлен настоящий запрос к Windows, увеличен только его собственный тайм-аут и добавлен вывод причины сбоя. Локально запрос Windows прошёл за 0,33 с, обе регистрации и отсутствие повторного опроса подтверждены. `npm run test:bootstrap` — 85 проверок пройдены, включая задержанный выход IDE и истечение срока. Проверки orchestration — 20/20.
-- Следующий шаг для пункта 14 — проверить полную матрицу и сохранить результаты опубликованной ревизии.
+- На ревизии `9bf35de94fdcd56797a6880879d51f03a23318e0` [Windows 2025 / IDE 2.8.0](https://github.com/m-safarov/antigravity-workstation/actions/runs/47179022245/job/144512754950) прошёл целиком. [Windows 2022 / IDE 2.9.0](https://github.com/m-safarov/antigravity-workstation/actions/runs/47179022245/job/144512755080) в первом запуске выполнил шесть проверок автоимпорта. При седьмой проверке хост расширений завис, запрос CDP завершился по тайм-ауту. [Повторный запуск на том же коммите](https://github.com/m-safarov/antigravity-workstation/actions/runs/47179022245/job/144522473278) прошёл все семь проверок автоимпорта, запуск и установку.
+
+## GitHub Actions для кода 3.21.1
+
+Пункт 14 проверен. Коммит [9bf35de94fdcd56797a6880879d51f03a23318e0](https://github.com/m-safarov/antigravity-workstation/commit/9bf35de94fdcd56797a6880879d51f03a23318e0). Все шесть workflow и 20 заданий завершены успешно.
+
+| Проверка | Итог |
+|---|---|
+| [Setup checks](https://github.com/m-safarov/antigravity-workstation/actions/runs/47179022369) | 8/8 |
+| [Native Windows IDE smoke](https://github.com/m-safarov/antigravity-workstation/actions/runs/47179022245) | 6/6 |
+| [Aster actual Antigravity appearance](https://github.com/m-safarov/antigravity-workstation/actions/runs/47179022231) | 1/1 |
+| [Verify Aster VSIX build](https://github.com/m-safarov/antigravity-workstation/actions/runs/47179070467) | 1/1 |
+| [Windows browser and MCP tools](https://github.com/m-safarov/antigravity-workstation/actions/runs/47179062036) | 3/3 |
+| [Real IDE documentation screenshots](https://github.com/m-safarov/antigravity-workstation/actions/runs/47179078690) | 1/1 |
+
+Локальный `npm run test:coverage` с официальным bundle — 697 успешных тестов, 0 ошибок, 2 платформенных пропуска. Оба пропуска проверены в macOS job данного коммита. Проверки из официального bundle также выполнены в Windows native smoke.
 
 ## Следующая сессия
 
-Пункты 1–13 проверены. Начать с `.agent/plan.md` и этого журнала. Для новых изменений записать отдельный пункт и результаты проверок нового SHA.
+Пункты 1–14 проверены. Начать с `.agent/plan.md` и этого журнала. Для новых изменений записать отдельный пункт и результаты проверок нового SHA.
 
 ## Исходная проверка
 
