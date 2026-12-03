@@ -352,7 +352,7 @@ async function deleteBranches(panel, request) {
     throw new PanelError(tr('Текущая ветка изменилась. Обнови панель и повтори удаление.', 'The current branch changed. Refresh the panel and retry deletion.'));
   }
   const keptBranch = deletingCurrentLocal ? await leaveBranch(cwd, state.branch, names) : '';
-  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*$/, '');
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + '-' + require('node:crypto').randomUUID();
   const backups = [], deleted = [], failed = [];
   for (const item of plan) {
     const outcome = await deleteOne(cwd, item, stamp, backups);

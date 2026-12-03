@@ -235,6 +235,7 @@ test('Pull Request workflow validates head/base explicitly, detects existing PR,
   assert.ok(git(f.remote, 'rev-parse', 'refs/heads/feat/api'));
 
   // 7. Scoped local-only delete removes local branch and keeps remote branch intact
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 0, 1) });
   protectedBranches.clear();
   await panel.send({ command: 'deleteBranches', branches: ['feat/api'], scope: 'local' });
   assert.throws(() => git(f.devA, 'rev-parse', '--verify', 'refs/heads/feat/api'));
@@ -243,6 +244,8 @@ test('Pull Request workflow validates head/base explicitly, detects existing PR,
   // 8. Scoped remote-only delete removes remote branch
   await panel.send({ command: 'deleteBranches', branches: ['feat/api'], scope: 'remote' });
   assert.throws(() => git(f.remote, 'rev-parse', '--verify', 'refs/heads/feat/api'));
+  const backups = git(f.devA, 'for-each-ref', '--format=%(refname)', 'refs/workstation-backup/feat/api-*').split(/\r?\n/);
+  assert.equal(new Set(backups).size, 2, 'Both operations in the same second have their own recoverable backup');
 });
 
 test('Branch deletion blocks branches checked out in another Git worktree and reports partial outcomes for both-scope failures', async t => {
