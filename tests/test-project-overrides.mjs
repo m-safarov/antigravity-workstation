@@ -151,13 +151,64 @@ test('Runtime inspection and the manual conflict command are read only and prese
   const result = await inspectEditorRuntime(f.vscode, f.context, { file: f.planFile });
   assert.equal(result.runtimeSettingsRead, true);
   assert.equal(result.status, 'needs-attention');
+  const git = { durationMs: 27, measuredAt: '2026-12-03T00:00:00Z' };
+  f.vscode.commands.executeCommand = async command => {
+    if (command === 'workstationGitPanel.lastRefreshTiming') return git;
+    if (command === 'asterAppearance.lastActivationTiming') throw new Error('not available');
+    assert.fail(command);
+  };
   watchEditorProfile(f.vscode, f.context, { appendLine(line) { f.output.push(line); }, show(preserveFocus) { assert.equal(preserveFocus, true); } }, { file: f.planFile });
-  const commandResult = await f.commands.get('workstationStability.inspectConflicts')();
+  const { timings, ...commandResult } = await f.commands.get('workstationStability.inspectConflicts')();
   assert.deepEqual(commandResult, result);
+  assert.deepEqual(timings['Git panel refresh'], git);
+  assert.equal(timings['Aster activation'], null);
+  assert.ok(timings['Settings inspection'].durationMs >= 0);
   assert.ok(f.output.some(line => line.startsWith('Read-only editor settings report:')));
   assert.deepEqual(f.values['chat.tools.terminal.autoApprove'], denials);
   for (const subscription of f.context.subscriptions) subscription.dispose();
   f.assertUnchanged();
+});
+
+test('Conflict command opens the selected folder in a multi-root workspace', async t => {
+  const f = fixture(t, { multiRoot: true, folders: [
+    { '[python]': { 'editor.inlineSuggest.enabled': true } },
+    { '[rust]': { 'editor.inlineSuggest.enabled': true } }
+  ] });
+  let opened;
+  f.vscode.window.showQuickPick = async choices => choices.find(item => item.description === f.folders[1].file);
+  f.vscode.workspace.openTextDocument = async uri => ({ uri });
+  f.vscode.window.showTextDocument = async doc => { opened = doc.uri.fsPath; };
+  watchEditorProfile(f.vscode, f.context, { appendLine() {} }, { file: f.planFile });
+  t.after(() => f.context.subscriptions.forEach(item => item.dispose()));
+  await f.commands.get('workstationStability.openConflict')();
+  assert.equal(opened, f.folders[1].file);
+  f.assertUnchanged();
+});
+
+test('Startup reports only inspected languages, then scans a newly opened language once', async t => {
+  const languages = Array.from({ length: 32 }, (_, n) => 'fixture-' + n);
+  const f = fixture(t, { activeLanguage: languages[0], languages });
+  const read = fs.readFileSync;
+  let planReads = 0, activeChanged;
+  t.mock.method(fs, 'readFileSync', function(file, ...args) {
+    if (file === f.planFile) planReads++;
+    return read.call(this, file, ...args);
+  });
+  f.vscode.window.onDidChangeActiveTextEditor = handler => { activeChanged = handler; return { dispose() {} }; };
+  let resolveScan;
+  const scan = () => new Promise(resolve => { resolveScan = resolve; });
+  const started = scan();
+  watchEditorProfile(f.vscode, f.context, { appendLine(line) {
+    if (line.startsWith('Editor profile: ')) resolveScan(JSON.parse(line.slice('Editor profile: '.length)));
+  } }, { file: f.planFile });
+  t.after(() => f.context.subscriptions.forEach(item => item.dispose()));
+  assert.deepEqual((await started).checkedLanguages, [languages[0]]);
+  assert.equal(planReads, 1);
+  f.vscode.window.activeTextEditor.document.languageId = languages[1];
+  const next = scan();
+  activeChanged(f.vscode.window.activeTextEditor);
+  assert.deepEqual((await next).checkedLanguages, [languages[1]]);
+  assert.equal(planReads, 2);
 });
 
 function recoveryModule() {

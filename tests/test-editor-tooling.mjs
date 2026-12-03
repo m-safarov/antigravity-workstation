@@ -61,13 +61,19 @@ test('Installation persists library IntelliSense, manual formatting and autosave
     assert.equal(settings['editor.detectIndentation'], false);
     for (const selector of ['[typescript]', '[javascript][typescript]']) {
         // Command 2 leaves these to the global profile values inside managed languages.
-        for (const key of ['editor.tabSize', 'editor.tabCompletion', 'editor.snippetSuggestions', 'editor.suggest.showSnippets']) {
+        for (const key of ['editor.tabSize', 'editor.tabCompletion', 'editor.suggest.showSnippets']) {
             assert.equal(Object.hasOwn(settings[selector], key), false, selector + ' ' + key);
         }
         assert.equal(settings[selector]['editor.defaultFormatter'], 'esbenp.prettier-vscode');
         assert.equal(settings[selector]['editor.renderValidationDecorations'], 'off');
         assert.deepEqual(settings[selector]['editor.rulers'], [120], 'Personal language settings survive migration');
     }
+    for (const lang of ['javascript', 'javascriptreact', 'typescript', 'typescriptreact']) {
+        assert.equal(settings['[' + lang + ']']['editor.snippetSuggestions'], 'bottom');
+        assert.equal(settings['[' + lang + ']']['editor.acceptSuggestionOnEnter'], 'on');
+    }
+    assert.equal(settings['[javascript][typescript]']['editor.snippetSuggestions'], 'bottom');
+    assert.equal(settings['[javascript][typescript]']['editor.acceptSuggestionOnEnter'], 'on');
     assert.equal(settings['[python]']['editor.tabSize'], 8);
     assert.equal(settings['problems.visibility'], true);
     assert.equal(Object.hasOwn(settings, 'editor.renderValidationDecorations'), false);

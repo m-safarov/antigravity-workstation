@@ -34,12 +34,14 @@ const MERGED_SETTINGS = new Set(['workbench.colorCustomizations', 'files.associa
   'highlight-matching-tag.styles', 'workbench.editorAssociations', 'files.watcherExclude', 'search.exclude']);
 const PERSONAL_EXCLUSIONS = ['errorLens.excludeBySource', 'errorLens.excludeByMessage'];
 const CORE_APPEARANCE_KEYS = ['editor.fontFamily', 'editor.fontSize', 'editor.fontWeight', 'asterAppearance.theme'];
-// Additional font surfaces controlled by Aster Atelier (preserved when present in the managed plan).
+// Personal font surfaces and native cursor preferences in the managed plan.
 const EXTRA_APPEARANCE_KEYS = [
   'terminal.integrated.fontFamily', 'debug.console.fontFamily', 'chat.editor.fontFamily',
   'chat.fontFamily', 'editor.inlayHints.fontFamily', 'editor.inlineSuggest.fontFamily',
   'notebook.output.fontFamily', 'notebook.markup.fontFamily', 'scm.inputFontFamily',
   'editor.fontLigatures', 'terminal.integrated.fontWeight',
+  'editor.cursorBlinking', 'editor.cursorSmoothCaretAnimation', 'editor.cursorStyle', 'editor.cursorWidth',
+  'terminal.integrated.cursorBlinking', 'terminal.integrated.cursorStyle', 'terminal.integrated.cursorWidth',
 ];
 
 // Earlier setups repeated these global editor values in each of the ten managed
@@ -343,7 +345,7 @@ async function inspectProjectConflicts(vscode, desired, options = {}) {
       }
     }
   }
-  return { conflicts, checkedLanguages: [...languages].sort(), checkedFolders: folders.map(folder => uriLabel(folder.uri)), readErrors };
+  return { conflicts, checkedLanguages: [...scanLanguages].sort(), checkedFolders: folders.map(folder => uriLabel(folder.uri)), readErrors };
 }
 
 let profileCache = null;
@@ -386,9 +388,17 @@ async function inspectEditorRuntime(vscode, context, options = {}) {
     status: diagnostics.readErrors.length || diagnostics.conflicts.some(item => item.active) ? 'needs-attention' : 'checked', runtimeSettingsRead: true };
 }
 
+async function latestMeasurement(vscode, command) {
+  try {
+    const result = await vscode.commands.executeCommand(command);
+    return Number.isFinite(result?.durationMs) && result.durationMs >= 0 ? result : null;
+  } catch { return null; } // The companion extension can be absent or still starting.
+}
+
 async function applyEditorProfile(vscode, context, options = {}) {
   const file = options.file || path.join(os.homedir(), '.gemini/config/workstation-setup/editor-profile.json');
   const plan = readProfile(file);
+  options.onPlan?.(plan);
   if (!plan) return { skipped: 'no setup profile' };
   const alreadyApplied = !options.force && context.globalState.get('editorProfileRequest') === plan.requestId;
   const config = vscode.workspace.getConfiguration(undefined, null);
@@ -485,6 +495,11 @@ function formatConflictReport(result) {
     if (!unique.has(key)) unique.set(key, conflict);
   }
   const rows = ['\nWorkstation settings — read-only', 'Active setting conflicts: ' + unique.size];
+  if (result.timings) {
+    for (const [label, timing] of Object.entries(result.timings)) {
+      rows.push(label + ': ' + (timing ? timing.durationMs + ' ms (' + timing.measuredAt + ')' : 'no measurement yet'));
+    }
+  }
   const value = data => {
     const text = JSON.stringify(data) ?? 'undefined';
     return text.length > 200 ? text.slice(0, 200) + '… (full JSON above)' : text;
@@ -501,6 +516,29 @@ function formatConflictReport(result) {
   return rows.join('\n');
 }
 
+async function openConflict(vscode, result) {
+  const workspace = vscode.workspace;
+  const files = [workspace.workspaceFile, ...(workspace.workspaceFolders || []).map(folder => folderSettingsUri(vscode, folder.uri))].filter(Boolean);
+  const choices = new Map();
+  for (const conflict of result.conflicts || []) {
+    if (!conflict.active) continue;
+    const uri = files.find(file => uriLabel(file) === conflict.source);
+    const user = /^user(?:-language)?$/.test(conflict.scope);
+    if (!uri && !user) continue;
+    const label = conflict.key + (conflict.selector ? ' ' + conflict.selector : '');
+    const description = uri ? uriLabel(uri) : 'User settings';
+    choices.set(JSON.stringify([label, description]), { label, description, uri });
+  }
+  if (!choices.size) {
+    void vscode.window.showInformationMessage('Workstation: no active conflict with an editable settings file.');
+    return;
+  }
+  const choice = await vscode.window.showQuickPick([...choices.values()], { placeHolder: 'Select a conflict to open its settings file', matchOnDescription: true });
+  if (!choice) return;
+  if (!choice.uri) return vscode.commands.executeCommand('workbench.action.openSettingsJson');
+  return vscode.window.showTextDocument(await workspace.openTextDocument(choice.uri), { preview: true });
+}
+
 function watchEditorProfile(vscode, context, output, options = {}) {
   const file = options.file || path.join(os.homedir(), '.gemini/config/workstation-setup/editor-profile.json');
   const directory = path.dirname(file);
@@ -514,19 +552,16 @@ function watchEditorProfile(vscode, context, output, options = {}) {
   };
   lastProfileStamp = profileStamp();
   let managedKeys = null;
-  function refreshManagedKeys() {
-    try {
-      const plan = readProfile(file);
-      if (!plan) { managedKeys = null; return; }
-      const keys = new Set(['antigravity', 'codeium']);
-      for (const [key, value] of Object.entries(plan.settings)) {
-        keys.add(key);
-        if (selectorLanguages(key).length && value && typeof value === 'object') {
-          for (const subKey of Object.keys(value)) keys.add(subKey);
-        }
+  function refreshManagedKeys(plan) {
+    if (!plan) { managedKeys = null; return; }
+    const keys = new Set(['antigravity', 'codeium']);
+    for (const [key, value] of Object.entries(plan.settings)) {
+      keys.add(key);
+      if (selectorLanguages(key).length && value && typeof value === 'object') {
+        for (const subKey of Object.keys(value)) keys.add(subKey);
       }
-      managedKeys = [...keys];
-    } catch { managedKeys = null; }
+    }
+    managedKeys = [...keys];
   }
   const indicator = vscode.window.createStatusBarItem?.(vscode.StatusBarAlignment?.Right, 20);
   if (indicator) {
@@ -537,17 +572,17 @@ function watchEditorProfile(vscode, context, output, options = {}) {
     if (!indicator) return;
     if (result.skipped === 'no setup profile') { indicator.hide?.(); return; }
     const count = new Set(result.conflicts?.filter(item => item.active).map(item => JSON.stringify([item.key, item.source, item.selector]))).size;
+    indicator.command = count ? 'workstationStability.openConflict' : 'workstationStability.inspectConflicts';
     const incomplete = result.readErrors?.length;
     const reload = result.reactSnippets?.reloadWindowMayBeRequired || result.reactSnippets?.status === 'reload-required';
     indicator.text = count || incomplete || reload ? '$(warning) Workstation: ' + (count || (reload ? 'Reload' : '?')) : '$(check) Workstation';
-    indicator.tooltip = reload ? 'React Snippets cache refreshed. Save your work, then use Developer: Reload Window. No window was closed automatically.' : incomplete ? 'Some settings sources could not be inspected. Click for the read-only report.' : count ? 'Managed settings differ in this editor. Click for exact scope and settings file.' : 'Workstation managed settings checked. Click for the read-only report.';
+    indicator.tooltip = count ? 'Choose a conflicting setting to open its settings file.' : reload ? 'React Snippets cache refreshed. Save your work, then use Developer: Reload Window. No window was closed automatically.' : incomplete ? 'Some settings sources could not be inspected. Click for the read-only report.' : 'Workstation managed settings checked. Click for the read-only report.';
     indicator.show();
   }
   async function apply(force = false) {
     if (disposed) return;
     if (running) { rerun = true; pendingForce = pendingForce || force; return running; }
-    refreshManagedKeys();
-    running = applyEditorProfile(vscode, context, { force, file });
+    running = applyEditorProfile(vscode, context, { force, file, onPlan: refreshManagedKeys });
     try {
       const result = await running;
       if (!disposed) {
@@ -566,6 +601,7 @@ function watchEditorProfile(vscode, context, output, options = {}) {
       }
       return result;
     } catch {
+      managedKeys = null;
       if (!disposed) output.appendLine('Editor profile failed to apply; rerun setup or use Workstation: Apply and Check Editor Settings.');
     } finally {
       running = undefined;
@@ -581,7 +617,14 @@ function watchEditorProfile(vscode, context, output, options = {}) {
   }));
   context.subscriptions.push(vscode.commands.registerCommand('workstationStability.inspectConflicts', async () => {
     try {
+      const started = performance.now();
       const result = await inspectEditorRuntime(vscode, context, { file });
+      const inspection = { durationMs: Math.round(performance.now() - started), measuredAt: new Date().toISOString() };
+      const [aster, git] = await Promise.all([
+        latestMeasurement(vscode, 'asterAppearance.lastActivationTiming'),
+        latestMeasurement(vscode, 'workstationGitPanel.lastRefreshTiming'),
+      ]);
+      result.timings = { 'Settings inspection': inspection, 'Aster activation': aster, 'Git panel refresh': git };
       output.appendLine('Read-only editor settings report: ' + JSON.stringify(result));
       output.appendLine(formatConflictReport(result));
       showStatus(result);
@@ -591,6 +634,10 @@ function watchEditorProfile(vscode, context, output, options = {}) {
       const result = { status: 'failed', error: 'Managed editor profile could not be read. Existing settings were preserved.' };
       output.appendLine(JSON.stringify(result)); output.show?.(true); return result;
     }
+  }));
+  context.subscriptions.push(vscode.commands.registerCommand('workstationStability.openConflict', async () => {
+    const result = await inspectEditorRuntime(vscode, context, { file });
+    return openConflict(vscode, result);
   }));
   if (vscode.workspace.onDidChangeConfiguration) {
     context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(event => {
@@ -632,4 +679,4 @@ function watchEditorProfile(vscode, context, output, options = {}) {
   schedule();
 }
 
-module.exports = { applyEditorProfile, vendorCompletionSettings, isRegisteredSetting, watchEditorProfile, inspectProjectConflicts, inspectEditorRuntime, managedLanguageSettings, mergeManagedValue, isSetupLanguageValue, formatConflictReport };
+module.exports = { applyEditorProfile, vendorCompletionSettings, isRegisteredSetting, watchEditorProfile, inspectProjectConflicts, inspectEditorRuntime, managedLanguageSettings, mergeManagedValue, isSetupLanguageValue, formatConflictReport, openConflict };

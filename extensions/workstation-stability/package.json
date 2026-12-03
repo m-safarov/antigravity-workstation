@@ -3,7 +3,7 @@
   "displayName": "Workstation Stability",
   "description": "Применяет профиль редактора и проверяет конфликты настроек.",
   "publisher": "workstation",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "engines": {
     "vscode": "^1.107.0"
   },
@@ -77,6 +77,10 @@
       {
         "command": "workstationStability.applySettings",
         "title": "Workstation: Apply and Check Editor Settings"
+      },
+      {
+        "command": "workstationStability.openConflict",
+        "title": "Workstation: Open Conflicting Settings File"
       },
       {
         "command": "workstationStability.inspectConflicts",

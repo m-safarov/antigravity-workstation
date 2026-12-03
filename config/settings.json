@@ -152,15 +152,23 @@
   "javascript.preferences.jsxAttributeCompletionStyle": "auto",
   "typescript.tsserver.maxTsServerMemory": 1024,
   "[javascript]": {
+    "editor.acceptSuggestionOnEnter": "on",
+    "editor.snippetSuggestions": "bottom",
     "editor.defaultFormatter": "esbenp.prettier-vscode"
   },
   "[javascriptreact]": {
+    "editor.acceptSuggestionOnEnter": "on",
+    "editor.snippetSuggestions": "bottom",
     "editor.defaultFormatter": "esbenp.prettier-vscode"
   },
   "[typescript]": {
+    "editor.acceptSuggestionOnEnter": "on",
+    "editor.snippetSuggestions": "bottom",
     "editor.defaultFormatter": "esbenp.prettier-vscode"
   },
   "[typescriptreact]": {
+    "editor.acceptSuggestionOnEnter": "on",
+    "editor.snippetSuggestions": "bottom",
     "editor.defaultFormatter": "esbenp.prettier-vscode"
   },
   "[html]": {

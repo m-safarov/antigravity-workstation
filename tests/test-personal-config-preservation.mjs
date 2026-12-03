@@ -311,9 +311,9 @@ test('Language blocks drop the values earlier setups repeated there while person
     '[markdown]': { 'editor.quickSuggestions': oldBlock['editor.quickSuggestions'], 'editor.tabSize': 3 },
     '[javascript]': { 'editor.tabSize': 4, 'editor.tabCompletion': 'off' }, '[python]': { 'editor.tabSize': 3 } };
   const ordinary = mergeSettings(current, managed);
-  assert.deepEqual(ordinary['[typescript]'], { 'editor.defaultFormatter': 'esbenp.prettier-vscode', 'editor.inlineSuggest.enabled': false, 'editor.rulers': [100] });
+  assert.deepEqual(ordinary['[typescript]'], { ...managed['[typescript]'], 'editor.inlineSuggest.enabled': false, 'editor.rulers': [100] });
   assert.deepEqual(ordinary['[markdown]'], managed['[markdown]'], 'a value the block still manages stays, the repeated one leaves');
-  assert.deepEqual(ordinary['[javascript]'], { 'editor.tabSize': 4, 'editor.tabCompletion': 'off', 'editor.defaultFormatter': 'esbenp.prettier-vscode' },
+  assert.deepEqual(ordinary['[javascript]'], { ...managed['[javascript]'], 'editor.tabSize': 4, 'editor.tabCompletion': 'off' },
     'an ordinary update keeps personal language values');
   assert.deepEqual(ordinary['[python]'], { 'editor.tabSize': 3 }, 'unmanaged languages are not touched');
   const profile = mergeSettings(current, managed, { userLanguageOverrides: false });
@@ -324,7 +324,9 @@ test('Language blocks drop the values earlier setups repeated there while person
   for (const key of ['editor.tabSize', 'prettier.tabWidth']) assert.equal(managed[key], 2, key);
   for (const block of Object.keys(managed).filter(key => key.startsWith('['))) {
     assert.ok(Object.keys(managed[block]).every(setting => !Object.hasOwn(oldBlock, setting) || setting === 'editor.defaultFormatter'
-      || (block === '[markdown]' && setting === 'editor.quickSuggestions')), block + ' keeps only language-specific values');
+      || (block === '[markdown]' && setting === 'editor.quickSuggestions')
+      || (/^\[(?:java|type)script(?:react)?\]$/.test(block) && setting === 'editor.snippetSuggestions'
+        && managed[block][setting] === 'bottom')), block + ' keeps only language-specific values');
   }
 });
 

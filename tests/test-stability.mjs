@@ -140,6 +140,19 @@ test('A new setup request preserves a manual theme while explicit Apply can rest
   assert.equal(f.values['asterAppearance.theme'], 'One Dark Pro');
 });
 
+test('Ordinary profile application preserves all native editor and terminal cursor choices', async t => {
+  const choices = { 'editor.cursorBlinking': 'phase', 'editor.cursorSmoothCaretAnimation': 'explicit', 'editor.cursorStyle': 'block',
+    'editor.cursorWidth': 4, 'terminal.integrated.cursorBlinking': false, 'terminal.integrated.cursorStyle': 'underline',
+    'terminal.integrated.cursorWidth': 5 };
+  const f = editorProfile(t, { values: choices });
+  for (let run = 0; run < 2; run++) {
+    await applyEditorProfile(f.vscode, f.context, { file: f.file });
+    for (const [key, value] of Object.entries(choices)) assert.equal(f.values[key], value);
+    f.plan.requestId = randomUUID();
+    fs.writeFileSync(f.file, JSON.stringify(f.plan));
+  }
+});
+
 test('Empty Error Lens defaults preserve personal exclusion lists on active-profile apply, repeat and explicit reset', async t => {
   const personal = { 'errorLens.excludeBySource': ['personal-linter'], 'errorLens.excludeByMessage': ['^ignore$'] };
   const f = editorProfile(t, { values: personal });
@@ -437,7 +450,8 @@ test('Published stability VSIX reproduces source bytes, its MIT license and shor
     }
     offset = start + size;
   }
-  assert.equal(names.length, 14);
+  assert.equal(names.length, 15);
+  assert.ok(names.includes('extension/import-suggestions.cjs'), 'native import fixes are available from member completions');
   for (const retired of ['maintenance.cjs', 'gallery-updates.cjs', 'jelly-patch.cjs']) assert.ok(!names.includes('extension/' + retired), retired + ' is no longer shipped');
   assert.ok(names.includes('extension/ai-assistant.cjs'), 'the optional local AI SecretStorage helper ships with the stability helper');
   assert.ok(names.includes('extension/inline-diff-guard.cjs'), 'the inlineDiff undo guard ships with the stability helper');

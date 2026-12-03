@@ -22,6 +22,8 @@ function load(tabs = []) {
     async update(key, value) { notices[key] = value; },
   } };
   const vscode = {
+    workspace: {},
+    languages: { registerCompletionItemProvider() { return { dispose() {} }; } },
     window: {
       tabGroups: { all: [{tabs}], async close(closing, preserveFocus) {
         assert.equal(preserveFocus, true);
@@ -47,9 +49,12 @@ function load(tabs = []) {
     require(name) {
       if (name === 'vscode') return vscode;
       if (name === 'node:os') return { ...require('node:os'), homedir: () => storage };
-      if (name === './profile.cjs') return { watchEditorProfile(_vscode, ctx) { ctx.subscriptions.push(vscode.commands.registerCommand('workstationStability.applySettings', async () => ({}))); } };
+      if (name === './profile.cjs') return { watchEditorProfile(api, ctx, output) {
+        require(path.join(extensionPath, 'profile.cjs')).watchEditorProfile(api, ctx, output, { file: path.join(storage, 'profile', 'editor-profile.json') });
+      } };
       if (name === './repair-chat.cjs') return require(path.join(extensionPath, 'repair-chat.cjs'));
       if (name === './questions.cjs') return require(path.join(extensionPath, 'questions.cjs'));
+      if (name === './import-suggestions.cjs') return require(path.join(extensionPath, 'import-suggestions.cjs'));
       if (name === './ai-assistant.cjs') return require(path.join(extensionPath, 'ai-assistant.cjs'));
       if (name === './inline-diff-guard.cjs') return { watchInlineDiffUndo() {} };
       if (name === './workbench-ui.cjs') return { scheduleInIde() {} };
@@ -68,9 +73,9 @@ function pass(name) { checks.push({ name, result: 'PASS' }); }
 (async () => {
   const first = load();
   assert.deepEqual([...first.registered.keys()].sort(), ['workstationStability.applySettings', 'workstationStability.configureAiApiKey', 'workstationStability.generateText',
-    'workstationStability.questions', 'workstationStability.reconnectMcp', 'workstationStability.retrySetupRepair', 'workstationStability.testAiConnection']);
+    'workstationStability.inspectConflicts', 'workstationStability.openConflict', 'workstationStability.questions', 'workstationStability.reconnectMcp', 'workstationStability.retrySetupRepair', 'workstationStability.testAiConnection']);
   const declared = require(path.join(extensionPath, 'package.json')).contributes.commands.map(item => item.command);
-  for (const command of declared.filter(name => name !== 'workstationStability.inspectConflicts')) assert.ok(first.registered.has(command), command + ' is declared and registered');
+  for (const command of declared) assert.ok(first.registered.has(command), command + ' is declared and registered');
   pass('Only live commands are registered: no extension repair or status scan');
   assert.equal(processes.length, 0); pass('Activation starts no background process without a pending setup request');
   assert.equal(fs.existsSync(path.join(storage, 'maintenance.lock')), false); pass('No global maintenance lock is created');

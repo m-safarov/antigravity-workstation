@@ -52,6 +52,12 @@ if ($AppearanceOnly) {
     if ($LASTEXITCODE -ne 0) { throw 'Actual Antigravity appearance test failed; inspect the renderer report and log' }
     return
 }
+$stage = 'actual Ctrl+Space auto-imports and Enter in JS, JSX, TS and TSX'
+$env:WORKSTATION_VSCODE_PATH = $executable
+$env:WORKSTATION_PROFILE_RESULT = Join-Path $ArtifactDirectory 'auto-imports.json'
+& node (Join-Path $PSScriptRoot 'calm-typescript-editor.cjs') --auto-imports
+if ($LASTEXITCODE -ne 0) { throw 'Actual editor auto-import verification failed' }
+Remove-Item Env:WORKSTATION_PROFILE_RESULT
 # The native codec/hook fixtures assert symbols from the pinned 2.5.5 bundle.
 if ($IdeVersion -eq '2.5.5') {
 $stage = 'discover the actual registered IDE in its arbitrary installation folder'

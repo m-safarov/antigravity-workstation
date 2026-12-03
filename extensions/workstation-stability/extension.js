@@ -41,6 +41,7 @@ function activate(context) {
   let reconnecting = false;
   context.subscriptions.push(output, { dispose() { alive = false; } });
   require('./questions.cjs').registerQuestions(vscode, context);
+  require('./import-suggestions.cjs').registerImportSuggestions(vscode, context);
   require('./ai-assistant.cjs').registerAiCommands(vscode, context, output);
   require('./profile.cjs').watchEditorProfile(vscode, context, output);
   require('./inline-diff-guard.cjs').watchInlineDiffUndo(vscode, context, output);

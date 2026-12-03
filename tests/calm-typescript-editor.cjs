@@ -40,9 +40,14 @@ async function rendererConnection() {
   }
   return {
     async evaluate(expression) { return (await request('Runtime.evaluate', { returnByValue: true, expression })).result.value; },
+    async screenshot(file) {
+      const result = await request('Page.captureScreenshot', { format: 'png' });
+      fs.writeFileSync(file, Buffer.from(result.data, 'base64'));
+    },
     async pressKey(key, code, keyCode, modifiers = 0) {
       for (const type of ['keyDown', 'keyUp']) await request('Input.dispatchKeyEvent', {
         type, key, code, modifiers, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode,
+        ...(type === 'keyDown' && key === 'Enter' ? { text: '\r', unmodifiedText: '\r' } : {}),
       });
     },
     async pressTab() {
@@ -95,6 +100,7 @@ async function selectedFeatures(vscode, folder, document, editor) {
 }
 
 async function run() {
+  if (process.env.WORKSTATION_VERIFY_AUTO_IMPORTS) return require('./auto-import-host.cjs').run();
   if (process.env.WORKSTATION_VERIFY_PROFILE_KEYBINDINGS) return require('./profile-keybindings-host.cjs').run();
   if (process.env.WORKSTATION_VERIFY_EDITOR_TOOLING) return verifyEditorTooling();
   if (process.env.WORKSTATION_VERIFY_EDITOR_PROFILE || process.env.WORKSTATION_VERIFY_COMPLETIONS) return verifyEditorProfile();
@@ -430,7 +436,7 @@ async function launchEditor() {
   installBundledCalmTypeScript(null, extensionDir, path.join(root, 'extensions/calm-typescript'), { isolated: true, log() {} });
   const pkg = require('../extensions/calm-typescript/package.json');
   let development = path.join(extensionDir, 'workstation.calm-typescript-' + pkg.version + '-universal');
-  if (process.env.WORKSTATION_VERIFY_PROFILE_KEYBINDINGS) {
+  if (process.env.WORKSTATION_VERIFY_PROFILE_KEYBINDINGS || process.env.WORKSTATION_VERIFY_AUTO_IMPORTS) {
     const helper = require('../extensions/workstation-stability/package.json');
     require('../lib/extensions').installStabilityHelper(null, extensionDir, path.join(root, 'extensions/workstation-stability'), { isolated: true, log() {} });
     development = path.join(extensionDir, 'workstation.stability-helper-' + helper.version);
@@ -467,6 +473,9 @@ async function launchEditor() {
     fs.mkdirSync(env.LOCALAPPDATA, { recursive: true });
   }
   const extensions = path.join(base, 'empty-extensions');
+  if (env.WORKSTATION_VERIFY_AUTO_IMPORTS) {
+    require('./auto-import-host.cjs').stage(root, workspace, userData);
+  }
   if (env.WORKSTATION_VERIFY_EDITOR_TOOLING) {
     if (!env.WORKSTATION_TOOLING_EXTENSIONS) throw new Error('Set WORKSTATION_TOOLING_EXTENSIONS to an isolated directory containing React snippets, Prettier, EditorConfig and Error Lens');
     fs.cpSync(env.WORKSTATION_TOOLING_EXTENSIONS, extensions, { recursive: true });
@@ -545,7 +554,11 @@ async function launchEditor() {
     else delete env.WORKSTATION_TOOLING_PREPARE;
     const child = spawn(process.env.WORKSTATION_VSCODE_PATH || 'code', args, { env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     let log = '';
-    child.stdout.on('data', bytes => { log += bytes; if (env.WORKSTATION_VERIFY_EXTENSION_SETTINGS && bytes.toString().includes('[extension-settings]')) process.stdout.write(bytes); });
+    child.stdout.on('data', bytes => {
+      log += bytes;
+      if ((env.WORKSTATION_VERIFY_EXTENSION_SETTINGS && bytes.includes('[extension-settings]')) ||
+          (env.WORKSTATION_VERIFY_AUTO_IMPORTS && bytes.includes('[auto-imports]'))) process.stdout.write(bytes);
+    });
     child.stderr.on('data', bytes => { log += bytes; });
     const status = await new Promise((resolve, reject) => {
       const timeout = env.WORKSTATION_VERIFY_EXTENSION_SETTINGS ? 300000 : 120000;
@@ -583,6 +596,7 @@ async function launchEditor() {
 module.exports = { run, rendererConnection, waitFor, isolatedHomeEnvironment };
 
 if (require.main === module) {
+  if (process.argv.includes('--auto-imports')) process.env.WORKSTATION_VERIFY_AUTO_IMPORTS = '1';
   if (process.argv.includes('--profile-keybindings')) process.env.WORKSTATION_VERIFY_PROFILE_KEYBINDINGS = '1';
   if (process.argv.includes('--tooling')) process.env.WORKSTATION_VERIFY_EDITOR_TOOLING = '1';
   if (process.argv.includes('--extension-settings')) {
