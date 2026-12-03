@@ -10,6 +10,7 @@ resources/mcp-runtime/** -text -whitespace
 /extensions/aster-appearance/aster-appearance-2.0.1.vsix export-ignore
 /extensions/git-branch-panel/git-branch-panel-1.15.0.vsix export-ignore
 /extensions/git-branch-panel/git-branch-panel-1.15.1.vsix export-ignore
+/extensions/git-branch-panel/git-branch-panel-1.15.2.vsix export-ignore
 /extensions/workstation-stability/workstation-stability-1.5.0.vsix export-ignore
 /docs export-ignore
 /services export-ignore

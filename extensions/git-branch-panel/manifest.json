@@ -1,9 +1,9 @@
 {
   "id": "workstation.git-branch-panel",
-  "version": "1.15.2",
-  "vsixSha256": "d79061ae44c13a539f7433a5cc73a8ebbef02dcb4899431588465a6314c5e010",
+  "version": "1.15.3",
+  "vsixSha256": "9efabdf55a82860c41d13e0e33d2b1d7cca52edfbdb215a72e479fa6d4d8dfb6",
   "files": {
-    "package.json": "7fc21c96fdbef239b89d212fe8d7f9b1e58c51bb56adf0798868bd6a5470ea57",
+    "package.json": "3061d6cbf0691d5d0713a5774c787cc5da63ea62f916f9745f1901657f25a838",
     "extension.js": "7ef61488d9d9ba4d4226923ba0439e31a0c054f452c5831df5d052c8cd357219",
     "package.nls.json": "8346692cda8f64d881ec77c2e44b907270243c96f4d4ff39f3eee11ad4eb5c48",
     "package.nls.ru.json": "d752f56fecd09280d8c2f3480c9f32d76dfe24cdb1e1db503b715da87f905923",
@@ -24,7 +24,7 @@
     "src/actions/common.js": "df4b7f16ae26206ee0b8098da15b85e1cdc4d5c22a6ae9f6d375349e8331b3c2",
     "src/actions/commit-push.js": "ddda7cc3477f222dc142114f51885bb7bc11fc67f3ebf65fa46d4fe9c32e7fa6",
     "src/actions/merge.js": "08bda1f2b56ee387bc47455e78dfb73b317d96f77b7d542a40af459bf52d1269",
-    "src/actions/branches.js": "b5eeff31b98d2c70619ed667ffaa49e4361598636e203ddfbbf9cadb5204d684",
+    "src/actions/branches.js": "4143afe32e2d6584dc61715107a168a65ce93a4796cd71ce84fab48d08a9b74a",
     "src/actions/pull-requests.js": "54d5dcfc7af6916c46f1e521f32145f431f4148aaabadb584ea63192f6acb240",
     "src/actions/repository.js": "68ca67d0f12b8c2c9b3c21147257a88f49877a3f732798c225cc6e14a530738a",
     "README.md": "f9c223c9430cea74332ef512a5252f2e4f8229ca51b2032ab9a9b3ad62892f06",

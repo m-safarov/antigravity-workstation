@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('fs');
+const { randomUUID } = require('node:crypto');
 const path = require('path');
 const { runGit } = require('../git-runner');
 const { listBranches, listWorktrees } = require('../git-state');
@@ -264,8 +265,15 @@ async function backupUnmerged(cwd, item, stamp, backups) {
     if (!sha || !unmerged || backups.some(backup => backup.sha === sha)) continue;
     await runGit(['cat-file', '-e', sha + '^{commit}'], cwd);
     const first = `refs/workstation-backup/${item.branch}-${stamp}`;
-    const ref = backups.some(backup => backup.ref === first) ? first + '-github' : first;
-    await runGit(['update-ref', ref, sha, '0'.repeat(sha.length)], cwd);
+    let ref = backups.some(backup => backup.ref === first) ? first + '-github' : first;
+    const absent = '0'.repeat(sha.length);
+    try {
+      await runGit(['update-ref', ref, sha, absent], cwd);
+    } catch (error) {
+      if (!await resolveSha(cwd, ref)) throw error;
+      ref += '-' + randomUUID();
+      await runGit(['update-ref', ref, sha, absent], cwd);
+    }
     backups.push({ ref, sha });
   }
 }
@@ -352,7 +360,7 @@ async function deleteBranches(panel, request) {
     throw new PanelError(tr('Текущая ветка изменилась. Обнови панель и повтори удаление.', 'The current branch changed. Refresh the panel and retry deletion.'));
   }
   const keptBranch = deletingCurrentLocal ? await leaveBranch(cwd, state.branch, names) : '';
-  const stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + '-' + require('node:crypto').randomUUID();
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*$/, '');
   const backups = [], deleted = [], failed = [];
   for (const item of plan) {
     const outcome = await deleteOne(cwd, item, stamp, backups);

@@ -30,6 +30,8 @@ jobs:
           # The default macOS temp folder sits behind the /var symlink, which setup refuses on purpose.
           TMPDIR: ${{ runner.temp }}
         run: node --test tests/test-macos-setup.mjs tests/test-jsonc.mjs tests/test-aster-themes.mjs tests/test-github-panel.mjs
+      - name: Exercise the two regressions that use POSIX executables
+        run: node --test --test-name-pattern="Actual CLI hashbang|Only Antigravity in this Windows session" tests/test-comment-and-report-guards.mjs tests/test-mcp-permissions.mjs
   setup:
     strategy:
       fail-fast: false

@@ -62,13 +62,24 @@ function createStdioMcpClient(command, args, options) {
     send({ jsonrpc: '2.0', method: 'notifications/initialized' });
   }
   async function close() {
-    try { child.stdin.end(); } catch {}
-    if (child.exitCode === null && child.signalCode === null) {
-      child.kill();
-      await new Promise(resolve => {
-        const timer = setTimeout(resolve, 2000);
-        child.once('exit', () => { clearTimeout(timer); resolve(); });
-      });
+    const stopped = () => child.exitCode !== null || child.signalCode !== null;
+    const waitForExit = ms => new Promise(resolve => {
+      if (stopped()) return resolve();
+      function finish() { clearTimeout(timer); child.off('exit', finish); resolve(); }
+      const timer = setTimeout(finish, ms);
+      child.once('exit', finish);
+    });
+    try {
+      child.stdin.end();
+      await waitForExit(5000);
+      if (!stopped()) {
+        child.kill();
+        await waitForExit(2000);
+        assert.ok(stopped(), 'MCP server did not exit after closing stdio');
+      }
+    } finally {
+      child.stdout.destroy();
+      child.stderr.destroy();
     }
   }
   return {
@@ -94,18 +105,27 @@ for (const [name, config] of Object.entries(catalog)) {
       cwd: directory,
       env: { ...process.env, CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS: '1' },
     });
-    t.after(async () => { await client.close(); fs.rmSync(directory, { recursive: true, force: true }); });
+    let server;
+    t.after(async () => {
+      try { await client.close(); }
+      finally {
+        if (server?.listening) {
+          server.closeAllConnections();
+          await new Promise(resolve => server.close(resolve));
+        }
+        fs.rmSync(directory, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
+      }
+    });
     await client.connect();
     const { tools } = await client.listTools();
     assert.ok(tools.length > 0, client.getErrors());
     assert.ok(tools.every(tool => typeof tool.name === 'string' && tool.inputSchema?.type === 'object'));
     t.diagnostic(`${tools.length} tools: ${tools.map(tool => tool.name).join(', ')}`);
     if (chrome) {
-      const server = http.createServer((_request, response) => {
+      server = http.createServer((_request, response) => {
         response.writeHead(200, { 'Content-Type': 'text/html' }); response.end('<h1>Workstation MCP audit</h1>');
       });
       await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-      t.after(() => { server.closeAllConnections(); server.close(); });
       const page = await client.callTool({ name: 'new_page', arguments: { url: `http://127.0.0.1:${server.address().port}` } });
       assert.notEqual(page.isError, true, JSON.stringify(page));
       const result = await client.callTool({ name: 'evaluate_script', arguments: { function: '() => document.querySelector("h1").textContent' } });
